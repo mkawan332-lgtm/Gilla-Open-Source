@@ -3,7 +3,7 @@
      INTERNET: Photon Fusion (multiplayer). RECORD_AUDIO: Photon Voice (chat por voz).
      Microphone/touchscreen are optional features so the game still shows for every device. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <application android:icon="@mipmap/icon" android:label="Gilla Redux">
+  <application>
     <activity android:name="com.unity3d.player.UnityPlayerActivity"
               android:theme="@style/UnityThemeSelector"
               android:exported="true"
