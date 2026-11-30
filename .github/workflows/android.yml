@@ -25,6 +25,14 @@ jobs:
           test -f Assets/Editor/GillaAndroidPort.cs && echo "Port: script de build OK"
           test -f Assets/Plugins/Android/AndroidManifest.xml && echo "Port: manifest OK"
 
+      - name: Cache da Library do Unity
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Gilla-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-Gilla-Android-
+
       - name: Ativar licenca Unity (Personal via servico de licencas)
         id: activate
         env:
@@ -58,6 +66,7 @@ jobs:
           xvfb-run -ae /dev/stdout unity-editor \
             -batchmode \
             -nographics \
+            -quit \
             -projectPath "$GITHUB_WORKSPACE" \
             -executeMethod GillaAndroidPort.BuildApk \
             -logFile - | tee unity_build.log
