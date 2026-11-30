@@ -1,7 +1,7 @@
 name: Build Android (APK)
 # Compila o Gilla para Android (APK flatscreen) na nuvem.
-# Licenca: Unity Personal ativada online com UNITY_EMAIL + UNITY_PASSWORD
-# (a ativacao manual por arquivo .alf/.ulf virou exclusiva de Enterprise).
+# Licenca: Unity Personal pedida ao servico de licencas da Unity com o proprio
+# cliente (metodo que funciona na Unity 6; arquivo .ulf e .alf nao funcionam mais).
 on:
   workflow_dispatch: {}
 jobs:
@@ -9,6 +9,8 @@ jobs:
     name: Build Android APK
     runs-on: ubuntu-latest
     container: unityci/editor:ubuntu-6000.3.27f1-android-4.0.0
+    env:
+      LICENSING_CLIENT: /opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,27 +25,32 @@ jobs:
           test -f Assets/Editor/GillaAndroidPort.cs && echo "Port: script de build OK"
           test -f Assets/Plugins/Android/AndroidManifest.xml && echo "Port: manifest OK"
 
-      - name: Ativar licenca Unity (Personal, e-mail + senha)
+      - name: Ativar licenca Unity (Personal via servico de licencas)
+        id: activate
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
           set +e
-          xvfb-run -ae /dev/stdout unity-editor \
-            -batchmode \
-            -nographics \
-            -username "$UNITY_EMAIL" \
-            -password "$UNITY_PASSWORD" \
-            -logFile /workdir/activate.log \
-            -quit
-          echo "=== Verificando licenca ativada ==="
-          ULF=$(find /root/.local/share/unity3d /root/.config/unity3d -name "*.ulf" 2>/dev/null | head -1)
-          if [ -z "$ULF" ]; then
-            echo "LICENCA NAO ATIVADA. Fim do log de ativacao:"
-            tail -40 /workdir/activate.log 2>/dev/null || true
+          output=$("$LICENSING_CLIENT" --activate-all --include-personal \
+            --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" 2>&1)
+          status=$?
+          echo "$output" | grep -viE 'password|token'
+          if [ $status -ne 0 ] || ! echo "$output" | grep -q 'Activation processed successfully'; then
+            if echo "$output" | grep -qiE 'invalid.*credential|unauthorized|401'; then
+              cause="credenciais rejeitadas - confira UNITY_EMAIL e UNITY_PASSWORD"
+            elif echo "$output" | grep -qi 'two.factor|2FA|verification code'; then
+              cause="a conta pede codigo de duas etapas"
+            elif echo "$output" | grep -qi 'seat|exhausted|no.*free'; then
+              cause="sem assento Personal livre no momento - rode de novo em alguns minutos"
+            else
+              cause="o servico de licencas nao entregou assento (ver log acima)"
+            fi
+            echo "::error title=Licenca Unity falhou::$cause"
             exit 1
           fi
-          echo "Licenca OK: $ULF"
+          echo "activated=true" >> "$GITHUB_OUTPUT"
+          echo "=== LICENCA ATIVADA ==="
 
       - name: Compilar APK (Android ARM64, IL2CPP)
         run: |
@@ -63,3 +70,15 @@ jobs:
           name: Gilla-Android-APK
           path: Gilla-Android.apk
           if-no-files-found: error
+
+      - name: Devolver o assento da licenca
+        if: always() && steps.activate.outputs.activated == 'true'
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          set +e
+          "$LICENSING_CLIENT" --deactivate-all \
+            --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" 2>&1 \
+            | grep -viE 'password|token' | tail -10
+          echo "Assento devolvido."
