@@ -36,6 +36,27 @@ public static class GillaAndroidPort
             Debug.Log("[Gilla Android] XR (modo oculos) desligado para o build Android.");
         }
 
+        // Icone do launcher: via PlayerSettings (pastas res/ manuais travam o
+        // import de assets em batchmode -- comprovado em 2026-11-30).
+        var appIcon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/GillaPort/appicon.png");
+        if (appIcon != null)
+        {
+            PlayerSettings.SetIconsForBuildTarget(BuildTargetGroup.Android, new[] { appIcon });
+            try
+            {
+                PlayerSettings.SetIcons(
+                    UnityEditor.Build.NamedBuildTarget.Android,
+                    new[] { appIcon },
+                    PlayerSettings.IconKind.Adaptive);
+            }
+            catch { /* icone adaptativo e opcional */ }
+            Debug.Log("[Gilla Android] Icone do app definido via PlayerSettings.");
+        }
+        else
+        {
+            Debug.LogWarning("[Gilla Android] appicon.png nao encontrado em Assets/GillaPort/ -- app ficara sem icone!");
+        }
+
         Debug.Log("[Gilla Android] Configurações aplicadas: Android ARM64, IL2CPP (já ativo no projeto), minSdk 26, tela travada na horizontal.");
     }
 
