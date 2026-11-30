@@ -177,7 +177,7 @@ public class DesktopTestRig : MonoBehaviour
         }
 
         // Left Ctrl: mouse lock, like Roblox's shift lock (the mouse turns the camera freely).
-        if (KeyDown(Key.LeftCtrl, KeyCode.LeftControl))
+        if (KeyDown(UnityEngine.InputSystem.Key.LeftCtrl, KeyCode.LeftControl))
         {
             shiftLock = !shiftLock;
             Cursor.lockState = shiftLock ? CursorLockMode.Locked : CursorLockMode.None;
@@ -203,23 +203,23 @@ public class DesktopTestRig : MonoBehaviour
             yaw += delta.x * 0.1f * lookSpeed;
             pitch = Mathf.Clamp(pitch - delta.y * 0.1f * lookSpeed, -85f, 85f);
         }
-        float turn = (Key(Key.RightArrow, KeyCode.RightArrow) ? 1f : 0f) - (Key(Key.LeftArrow, KeyCode.LeftArrow) ? 1f : 0f);
+        float turn = (Key(UnityEngine.InputSystem.Key.RightArrow, KeyCode.RightArrow) ? 1f : 0f) - (Key(UnityEngine.InputSystem.Key.LeftArrow, KeyCode.LeftArrow) ? 1f : 0f);
         yaw += turn * 120f * Time.deltaTime;
 
         // Move: WASD relative to where the camera faces, flat on the ground.
-        v += (Key(Key.W, KeyCode.W) || Key(Key.UpArrow, KeyCode.UpArrow) ? 1f : 0f)
-           - (Key(Key.S, KeyCode.S) || Key(Key.DownArrow, KeyCode.DownArrow) ? 1f : 0f);
-        h += (Key(Key.D, KeyCode.D) ? 1f : 0f)
-           - (Key(Key.A, KeyCode.A) ? 1f : 0f);
+        v += (Key(UnityEngine.InputSystem.Key.W, KeyCode.W) || Key(UnityEngine.InputSystem.Key.UpArrow, KeyCode.UpArrow) ? 1f : 0f)
+           - (Key(UnityEngine.InputSystem.Key.S, KeyCode.S) || Key(UnityEngine.InputSystem.Key.DownArrow, KeyCode.DownArrow) ? 1f : 0f);
+        h += (Key(UnityEngine.InputSystem.Key.D, KeyCode.D) ? 1f : 0f)
+           - (Key(UnityEngine.InputSystem.Key.A, KeyCode.A) ? 1f : 0f);
         // Grips: Z closes the left hand, C the right, left mouse button both. They pick up items
         // and body parts, and are a monster's grab. WASD is also the left stick, which is how a
         // walking monster moves; the touch joystick feeds the same channel.
         bool click = mouse != null ? mouse.leftButton.isPressed : Input.GetMouseButton(0);
-        gl = gl || click || Key(Key.Z, KeyCode.Z);
-        gr = gr || click || Key(Key.C, KeyCode.C);
-        run = run || Key(Key.LeftShift, KeyCode.LeftShift);
-        if (Key(Key.Q, KeyCode.Q)) leftReach = 0.75f;
-        if (Key(Key.E, KeyCode.E)) rightReach = 0.75f;
+        gl = gl || click || Key(UnityEngine.InputSystem.Key.Z, KeyCode.Z);
+        gr = gr || click || Key(UnityEngine.InputSystem.Key.C, KeyCode.C);
+        run = run || Key(UnityEngine.InputSystem.Key.LeftShift, KeyCode.LeftShift);
+        if (Key(UnityEngine.InputSystem.Key.Q, KeyCode.Q)) leftReach = 0.75f;
+        if (Key(UnityEngine.InputSystem.Key.E, KeyCode.E)) rightReach = 0.75f;
         if (reachToggle)
         {
             leftReach = 0.75f;
@@ -234,7 +234,7 @@ public class DesktopTestRig : MonoBehaviour
         Quaternion flat = Quaternion.Euler(0f, yaw, 0f);
         Vector3 dir = Vector3.ClampMagnitude(flat * new Vector3(h, 0f, v), 1f);
         wish = dir * (run ? RunSpeed : WalkSpeed);
-        if (KeyDown(Key.Space, KeyCode.Space)) jumpQueued = true;
+        if (KeyDown(UnityEngine.InputSystem.Key.Space, KeyCode.Space)) jumpQueued = true;
 
         if (body == null)
         {
@@ -367,12 +367,12 @@ public class DesktopTestRig : MonoBehaviour
             if (id == moveFinger)
             {
                 moveKnob = gui;
-                if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) TouchRelease();
+                if (t.phase == UnityEngine.TouchPhase.Ended || t.phase == UnityEngine.TouchPhase.Canceled) TouchRelease();
                 continue;
             }
             if (id == lookFinger)
             {
-                if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+                if (t.phase == UnityEngine.TouchPhase.Ended || t.phase == UnityEngine.TouchPhase.Canceled)
                 {
                     // A quick, still tap grips both hands for a moment (picks items up).
                     if (Time.unscaledTime - lookStart < 0.3f && lookTravel < 20f * UiScale)
@@ -394,12 +394,12 @@ public class DesktopTestRig : MonoBehaviour
             {
                 if (btnFinger[b] == id)
                 {
-                    if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) btnFinger[b] = -1;
+                    if (t.phase == UnityEngine.TouchPhase.Ended || t.phase == UnityEngine.TouchPhase.Canceled) btnFinger[b] = -1;
                     tracked = true;
                 }
             }
             if (tracked) continue;
-            if (t.phase != TouchPhase.Began) continue;
+            if (t.phase != UnityEngine.TouchPhase.Began) continue;
             int btn = BtnAt(gui);
             if (btn == 0)
             {
