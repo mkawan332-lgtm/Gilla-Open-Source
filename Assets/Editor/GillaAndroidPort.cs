@@ -36,26 +36,46 @@ public static class GillaAndroidPort
             Debug.Log("[Gilla Android] XR (modo oculos) desligado para o build Android.");
         }
 
-        // Icone do launcher: via PlayerSettings (pastas res/ manuais travam o
-        // import de assets em batchmode -- comprovado em 2026-11-30).
-        var appIcon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/GillaPort/appicon.png");
-        if (appIcon != null)
+        // Icone do launcher: API nova da Unity 6 (SetPlatformIcons). Pastas res/
+        // manuais travam o import em batchmode (comprovado em 2026-11-30), e
+        // SetIconsForBuildTarget/IconKind nao existem mais nesta versao.
+        var androidTarget = UnityEditor.Build.NamedBuildTarget.Android;
+        int slotsSetados = 0;
+        foreach (var kind in PlayerSettings.GetSupportedIconKinds(androidTarget))
         {
-            PlayerSettings.SetIconsForBuildTarget(BuildTargetGroup.Android, new[] { appIcon });
-            try
+            var slots = PlayerSettings.GetPlatformIcons(androidTarget, kind);
+            bool mudou = false;
+            foreach (var slot in slots)
             {
-                PlayerSettings.SetIcons(
-                    UnityEditor.Build.NamedBuildTarget.Android,
-                    new[] { appIcon },
-                    PlayerSettings.IconKind.Adaptive);
+                try
+                {
+                    if (slot.maxLayerCount >= 2)
+                    {
+                        // icone adaptativo (Android 8+): camada de fundo + de frente
+                        var bg = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/GillaPort/icon_bg_" + slot.width + ".png");
+                        var fg = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/GillaPort/icon_fg_" + slot.width + ".png");
+                        if (bg == null || fg == null) continue;
+                        if (slot.GetTexture(0) != null && slot.GetTexture(1) != null) continue;
+                        slot.SetTextures(bg, fg);
+                    }
+                    else
+                    {
+                        var fg = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/GillaPort/icon_app_" + slot.width + ".png");
+                        if (fg == null) continue;
+                        if (slot.GetTexture() != null) continue;
+                        slot.SetTexture(fg);
+                    }
+                    mudou = true;
+                    slotsSetados++;
+                }
+                catch (System.Exception e)
+                {
+                    Debug.LogWarning("[Gilla Android] slot de icone " + slot.width + ": " + e.Message);
+                }
             }
-            catch { /* icone adaptativo e opcional */ }
-            Debug.Log("[Gilla Android] Icone do app definido via PlayerSettings.");
+            if (mudou) PlayerSettings.SetPlatformIcons(androidTarget, kind, slots);
         }
-        else
-        {
-            Debug.LogWarning("[Gilla Android] appicon.png nao encontrado em Assets/GillaPort/ -- app ficara sem icone!");
-        }
+        Debug.Log("[Gilla Android] Slots de icone configurados: " + slotsSetados);
 
         Debug.Log("[Gilla Android] Configurações aplicadas: Android ARM64, IL2CPP (já ativo no projeto), minSdk 26, tela travada na horizontal.");
     }
