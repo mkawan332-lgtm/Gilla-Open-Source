@@ -1,0 +1,51 @@
+name: Build Android (APK)
+# Compila o Gilla para Android (APK flatscreen) na nuvem.
+# Licenca: Unity Personal ativada online com UNITY_EMAIL + UNITY_PASSWORD
+# (a ativacao manual por arquivo .alf/.ulf virou exclusiva de Enterprise).
+on:
+  workflow_dispatch: {}
+jobs:
+  buildAndroid:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    container: unityci/editor:ubuntu-6000.3.27f1-android-4.0.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Aplicar o port (se o ZIP do port estiver na raiz do repo)
+        run: |
+          if [ -f Gilla-Android-Port.zip ]; then
+            echo "Aplicando Gilla-Android-Port.zip sobre o projeto..."
+            unzip -o Gilla-Android-Port.zip
+          fi
+          test -f Assets/Scripts/Assembly-CSharp/DesktopTestRig.cs && echo "Port: rig com controles de toque OK"
+          test -f Assets/Editor/GillaAndroidPort.cs && echo "Port: script de build OK"
+          test -f Assets/Plugins/Android/AndroidManifest.xml && echo "Port: manifest OK"
+
+      - name: Ativar licenca Unity (Personal, e-mail + senha)
+        uses: game-ci/unity-activate@v2
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.3.27f1
+
+      - name: Compilar APK (Android ARM64, IL2CPP)
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          xvfb-run -ae /dev/stdout unity-editor \
+            -batchmode \
+            -nographics \
+            -projectPath "$GITHUB_WORKSPACE" \
+            -executeMethod GillaAndroidPort.BuildApk \
+            -logFile - | tee unity_build.log
+          echo "=== Arquivos gerados ==="
+          ls -la "$GITHUB_WORKSPACE"/*.apk
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gilla-Android-APK
+          path: Gilla-Android.apk
+          if-no-files-found: error
