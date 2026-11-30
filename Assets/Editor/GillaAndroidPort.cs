@@ -21,6 +21,21 @@ public static class GillaAndroidPort
         PlayerSettings.allowedAutorotateToLandscapeLeft = true;
         PlayerSettings.allowedAutorotateToLandscapeRight = true;
         PlayerSettings.Android.forceSDCardPermission = false;
+
+        // Celular nao tem runtime OpenXR: se o motor tentar inicializar o XR no
+        // startup (antes de qualquer script), a app morre em tela preta. Desligar
+        // aqui na build evita isso de vez; o modo VR do Quest nao e afetado
+        // (aqui so mudamos a configuracao do Android).
+        var xrAndroid = UnityEditor.XR.Management.XRGeneralSettingsPerBuildTarget
+            .XRGeneralSettingsForBuildTarget(BuildTargetGroup.Android);
+        if (xrAndroid != null)
+        {
+            xrAndroid.InitManagerOnStart = false;
+            EditorUtility.SetDirty(xrAndroid);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Gilla Android] XR (modo oculos) desligado para o build Android.");
+        }
+
         Debug.Log("[Gilla Android] Configurações aplicadas: Android ARM64, IL2CPP (já ativo no projeto), minSdk 26, tela travada na horizontal.");
     }
 
