@@ -24,12 +24,26 @@ jobs:
           test -f Assets/Plugins/Android/AndroidManifest.xml && echo "Port: manifest OK"
 
       - name: Ativar licenca Unity (Personal, e-mail + senha)
-        uses: game-ci/unity-activate@v2
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          unityVersion: 6000.3.27f1
+        run: |
+          set +e
+          xvfb-run -ae /dev/stdout unity-editor \
+            -batchmode \
+            -nographics \
+            -username "$UNITY_EMAIL" \
+            -password "$UNITY_PASSWORD" \
+            -logFile /workdir/activate.log \
+            -quit
+          echo "=== Verificando licenca ativada ==="
+          ULF=$(find /root/.local/share/unity3d /root/.config/unity3d -name "*.ulf" 2>/dev/null | head -1)
+          if [ -z "$ULF" ]; then
+            echo "LICENCA NAO ATIVADA. Fim do log de ativacao:"
+            tail -40 /workdir/activate.log 2>/dev/null || true
+            exit 1
+          fi
+          echo "Licenca OK: $ULF"
 
       - name: Compilar APK (Android ARM64, IL2CPP)
         run: |
