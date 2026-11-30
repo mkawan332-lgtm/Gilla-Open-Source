@@ -11,7 +11,7 @@ jobs:
     steps:
       - name: Gerar arquivo de ativacao (.alf)
         run: |
-          cd /workdir
+          mkdir -p /workdir && cd /workdir
           xvfb-run -ae /dev/stdout unity-editor \
             -batchmode \
             -nographics \
