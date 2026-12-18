@@ -86,7 +86,7 @@ public class DismemberGroup : MonoBehaviour
 
     private void Buzz(XRNode node)
     {
-        InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         if (device.isValid)
         {
             device.SendHapticImpulse(0u, tearHaptic, tearHapticSeconds);

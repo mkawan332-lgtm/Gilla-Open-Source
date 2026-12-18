@@ -354,7 +354,7 @@ public partial class ModMenu : MonoBehaviour
         {
             return false;
         }
-        UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
         if (device.isValid && device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out pressed) && pressed)
         {
             return true;
@@ -370,7 +370,7 @@ public partial class ModMenu : MonoBehaviour
     private static bool FlyButton()
     {
         float trigger = 0f;
-        UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.RightHand);
         if (device.isValid && device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.trigger, out trigger) && trigger > 0.5f)
         {
             return true;
@@ -386,7 +386,7 @@ public partial class ModMenu : MonoBehaviour
     private static float Grip(XRNode node)
     {
         float grip = 0f;
-        UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         if (device.isValid)
         {
             if (!device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.grip, out grip))

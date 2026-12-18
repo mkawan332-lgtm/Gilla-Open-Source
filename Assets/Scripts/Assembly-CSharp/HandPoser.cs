@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR;
 using UnityEngine.InputSystem;
-using InputDevice = UnityEngine.XR.InputDevice;
+using InputDevice = CardboardPort.PortInputDevice;
 using CommonUsages = UnityEngine.XR.CommonUsages;
 
 public class HandPoser : MonoBehaviour
@@ -350,7 +350,7 @@ public class HandPoser : MonoBehaviour
         grip = 0f;
         trigger = 0f;
         bool primary = false;
-        InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         if (device.isValid)
         {
             device.TryGetFeatureValue(CommonUsages.trigger, out trigger);

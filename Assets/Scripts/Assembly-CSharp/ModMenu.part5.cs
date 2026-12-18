@@ -133,7 +133,7 @@ public partial class ModMenu : MonoBehaviour
         }
         if (byHand)
         {
-            UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+            CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             if (device.isValid)
             {
                 device.SendHapticImpulse(0, 0.35f, 0.04f);

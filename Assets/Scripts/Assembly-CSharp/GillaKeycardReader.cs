@@ -158,9 +158,9 @@ public class GillaKeycardReader : MonoBehaviour
 		{
 			Sfx.Play(new AudioClip[] { clip }, transform.position, 0.8f, 1f, 1f);
 		}
-		InputDevice right = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+		CardboardPort.PortInputDevice right = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.RightHand);
 		right.SendHapticImpulse(0, buzz, 0.06f);
-		InputDevice left = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
+		CardboardPort.PortInputDevice left = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
 		left.SendHapticImpulse(0, buzz, 0.06f);
 	}
 

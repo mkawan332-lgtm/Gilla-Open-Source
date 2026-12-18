@@ -213,7 +213,7 @@ public class GillaToys : MonoBehaviour
         {
             you.hand = h;
             you.toy.transform.SetParent(you.transform, true);
-            InputDevice device = InputDevices.GetDeviceAtXRNode(h != 0 ? XRNode.RightHand : XRNode.LeftHand);
+            CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(h != 0 ? XRNode.RightHand : XRNode.LeftHand);
             device.SendHapticImpulse(0, 0.5f, 0.06f);
             IToyMove[] moves = you.toy.GetComponents<IToyMove>();
             for (int i = 0; i < moves.Length; i++)
@@ -234,7 +234,7 @@ public class GillaToys : MonoBehaviour
             hand = h;
             hop = 0f;
             hopFrom = toy.transform.position;
-            InputDevice device = InputDevices.GetDeviceAtXRNode(h != 0 ? XRNode.RightHand : XRNode.LeftHand);
+            CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(h != 0 ? XRNode.RightHand : XRNode.LeftHand);
             device.SendHapticImpulse(0, 0.5f, 0.06f);
         }
     }

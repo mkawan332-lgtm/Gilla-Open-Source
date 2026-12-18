@@ -151,7 +151,7 @@ public partial class GillaPickaxe : NetworkBehaviour
             }
             node = XRNode.RightHand;
         }
-        InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         device.SendHapticImpulse(0, strength, seconds);
     }
 

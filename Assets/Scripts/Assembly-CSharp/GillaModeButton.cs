@@ -199,7 +199,7 @@ public class GillaModeButton : MonoBehaviour
 		Sfx.Play(clickSounds, transform.position, 0.8f, 0.95f, 1.05f);
 		if (hand >= 0)
 		{
-			UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(hand != 0 ? XRNode.RightHand : XRNode.LeftHand);
+			CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(hand != 0 ? XRNode.RightHand : XRNode.LeftHand);
 			device.SendHapticImpulse(0, 0.5f, 0.06f);
 		}
 		if (arrive != null)

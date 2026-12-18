@@ -155,7 +155,7 @@ public partial class GillaHands : MonoBehaviour
         Sfx.Play(h.pickUps, item.transform.position, 0.55f, 0.94f, 1.08f);
         if (hand < 2)
         {
-            InputDevice device = InputDevices.GetDeviceAtXRNode(hand != 0 ? XRNode.RightHand : XRNode.LeftHand);
+            CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(hand != 0 ? XRNode.RightHand : XRNode.LeftHand);
             device.SendHapticImpulse(0, 0.45f, 0.05f);
         }
     }

@@ -51,7 +51,7 @@ public class DesktopTestRig : MonoBehaviour
             enabled = false;
             return;
         }
-        UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.Head);
         if (device.isValid)
         {
             enabled = false;   // a headset is in use: leave VR movement alone

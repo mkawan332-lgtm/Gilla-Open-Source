@@ -118,7 +118,7 @@ public class SoulScythe : MonoBehaviour, IToyMove
             local.RPC_SoulYank(ape.Object.InputAuthority /* ? */);
             if (hand > -1)
             {
-                InputDevice device = InputDevices.GetDeviceAtXRNode(hand != 0 ? XRNode.RightHand : XRNode.LeftHand);
+                CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(hand != 0 ? XRNode.RightHand : XRNode.LeftHand);
                 device.SendHapticImpulse(0, 0.8f, 0.12f);
             }
             break;
@@ -167,7 +167,7 @@ public class SoulScythe : MonoBehaviour, IToyMove
             XRNode[] nodes = new XRNode[] { XRNode.LeftHand, XRNode.RightHand };
             for (int i = 0; i < nodes.Length; i++)
             {
-                InputDevice device = InputDevices.GetDeviceAtXRNode(nodes[i]);
+                CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(nodes[i]);
                 device.SendHapticImpulse(0, 0.9f, 0.35f);
             }
         }

@@ -197,7 +197,7 @@ public partial class GillaPickaxe : NetworkBehaviour
         if (item.Hand == 0) node = XRNode.LeftHand;
         else if (item.Hand == 1) node = XRNode.RightHand;
         else return;
-        InputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, c * 0.39999998f + 0.3f, 0.08f);
+        CardboardPort.PortInputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, c * 0.39999998f + 0.3f, 0.08f);
     }
 
     [Rpc(RpcSources.All, RpcTargets.All)]
@@ -432,7 +432,7 @@ public partial class GillaPickaxe : NetworkBehaviour
             if (item.Hand == 0) node = XRNode.LeftHand;
             else if (item.Hand == 1) node = XRNode.RightHand;
             else return;
-            InputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, amp, dt * 1.5f);
+            CardboardPort.PortInputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, amp, dt * 1.5f);
             return;
         }
 

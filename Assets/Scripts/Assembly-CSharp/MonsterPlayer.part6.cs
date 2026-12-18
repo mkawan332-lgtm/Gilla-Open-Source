@@ -263,7 +263,7 @@ public partial class MonsterPlayer : MonoBehaviour
 
     private static bool Grip(XRNode node)
     {
-        InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         bool result = false;
         if (device.isValid)
         {
@@ -282,7 +282,7 @@ public partial class MonsterPlayer : MonoBehaviour
 
     private static bool Tracked(XRNode node)
     {
-        InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         bool result = false;
         if (device.isValid)
         {
@@ -295,7 +295,7 @@ public partial class MonsterPlayer : MonoBehaviour
 
     private static bool Button(XRNode node, InputFeatureUsage<bool> usage)
     {
-        InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         bool result = false;
         if (device.isValid)
         {
@@ -312,7 +312,7 @@ public partial class MonsterPlayer : MonoBehaviour
 
     private static void Buzz(XRNode node, float amp, float seconds)
     {
-        InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         if (device.isValid)
         {
             device.SendHapticImpulse(0, amp, seconds);

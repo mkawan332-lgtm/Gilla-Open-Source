@@ -182,7 +182,7 @@ public class GillaDoorButton : MonoBehaviour
 		if (hand >= 0)
 		{
 			XRNode node = hand != 0 ? XRNode.RightHand : XRNode.LeftHand;
-			UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+			CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
 			device.SendHapticImpulse(0, 0.5f, 0.06f);
 		}
 	}

@@ -219,7 +219,7 @@ public partial class GillaPickaxe : NetworkBehaviour
             }
             node = XRNode.RightHand;
         }
-        InputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, amp, dt * 1.5f);
+        CardboardPort.PortInputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, amp, dt * 1.5f);
     }
 
     private void FixedUpdate()
@@ -477,7 +477,7 @@ public partial class GillaPickaxe : NetworkBehaviour
             }
             node = XRNode.RightHand;
         }
-        InputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, 0.8f, 0.1f);
+        CardboardPort.PortInputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, 0.8f, 0.1f);
     }
 
     private void ComesOut(bool yanked)

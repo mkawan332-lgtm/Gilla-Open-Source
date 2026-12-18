@@ -2,7 +2,7 @@
 using UnityEngine;
 using UnityEngine.XR;
 using UnityEngine.InputSystem;
-using InputDevice = UnityEngine.XR.InputDevice;
+using InputDevice = CardboardPort.PortInputDevice;
 using CommonUsages = UnityEngine.XR.CommonUsages;
 
 public class GillaHeadlamp : MonoBehaviour
@@ -125,7 +125,7 @@ public class GillaHeadlamp : MonoBehaviour
 			clips[0] = clip;
 			Sfx.Play(clips, head.position, 0.4f, 0.95f, 1.05f);
 		}
-		InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+		CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.RightHand);
 		device.SendHapticImpulse(0, 0.2f, 0.03f);
 	}
 
@@ -139,7 +139,7 @@ public class GillaHeadlamp : MonoBehaviour
 		}
 		else
 		{
-			InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+			CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.RightHand);
 			if (device.isValid)
 			{
 				if (device.TryGetFeatureValue(CommonUsages.secondaryButton, out value))

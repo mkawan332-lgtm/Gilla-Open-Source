@@ -360,7 +360,7 @@ public class GillaBearTrap : NetworkBehaviour
                 XRNode[] nodes = new XRNode[] { XRNode.LeftHand, XRNode.RightHand };
                 for (int i = 0; i < nodes.Length; i++)
                 {
-                    InputDevice device = InputDevices.GetDeviceAtXRNode(nodes[i]);
+                    CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(nodes[i]);
                     device.SendHapticImpulse(0u, 0.5f, 0.1f);
                 }
             }

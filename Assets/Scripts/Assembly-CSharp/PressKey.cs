@@ -188,7 +188,7 @@ public class PressKey : MonoBehaviour
 		Sound(transform.position);
 		if (hand >= 0)
 		{
-			UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(hand != 0 ? XRNode.RightHand : XRNode.LeftHand);
+			CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(hand != 0 ? XRNode.RightHand : XRNode.LeftHand);
 			device.SendHapticImpulse(0, 0.25f, 0.03f);
 		}
 	}

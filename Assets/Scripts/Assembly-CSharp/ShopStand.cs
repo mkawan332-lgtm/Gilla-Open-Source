@@ -369,7 +369,7 @@ public class ShopStand : MonoBehaviour
                 }
                 if (hand < 2)
                 {
-                    UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(hand != 0 ? XRNode.RightHand : XRNode.LeftHand);
+                    CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(hand != 0 ? XRNode.RightHand : XRNode.LeftHand);
                     device.SendHapticImpulse(0, ticked * 0.3f + 0.15f, 0.02f);
                 }
             }
@@ -389,7 +389,7 @@ public class ShopStand : MonoBehaviour
         }
         if (h < 2)
         {
-            UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(h != 0 ? XRNode.RightHand : XRNode.LeftHand);
+            CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(h != 0 ? XRNode.RightHand : XRNode.LeftHand);
             device.SendHapticImpulse(0, 0.4f, 0.05f);
         }
     }
@@ -493,7 +493,7 @@ public class ShopStand : MonoBehaviour
 
     private static bool Grip(XRNode node)
     {
-        UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         bool result = false;
         if (device.isValid)
         {

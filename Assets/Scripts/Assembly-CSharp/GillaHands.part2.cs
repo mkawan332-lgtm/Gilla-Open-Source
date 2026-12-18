@@ -150,7 +150,7 @@ public partial class GillaHands : MonoBehaviour
         Sfx.Play(pickUps, item.transform.position, 0.55f, 0.94f, 1.08f);
         if (h < 2)
         {
-            UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(h != 0 ? XRNode.RightHand : XRNode.LeftHand);
+            CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(h != 0 ? XRNode.RightHand : XRNode.LeftHand);
             device.SendHapticImpulse(0, 0.45f, 0.05f);
         }
     }
@@ -326,7 +326,7 @@ public partial class GillaHands : MonoBehaviour
             // Redux: grips from the keyboard rig (or a test)
             return (MonsterPlayer.TestGrips & (node == XRNode.LeftHand ? 1 : 2)) != 0;
         }
-        UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         bool result = false;
         if (device.isValid)
         {

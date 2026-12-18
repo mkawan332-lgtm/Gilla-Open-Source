@@ -474,7 +474,7 @@ public class GillaBlast : MonoBehaviour
 			}
 			for (int i = 0; i < nodes.Length; i++)
 			{
-				InputDevice device = InputDevices.GetDeviceAtXRNode(nodes[i]);
+				CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(nodes[i]);
 				device.SendHapticImpulse(0, amplitude, duration);
 			}
 		}

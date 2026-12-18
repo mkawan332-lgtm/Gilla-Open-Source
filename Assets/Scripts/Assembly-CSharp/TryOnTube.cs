@@ -83,7 +83,7 @@ public class TryOnTube : MonoBehaviour
                 Turn(delta);
                 if (Mathf.Abs(delta) > 0.5f)
                 {
-                    InputDevice device = InputDevices.GetDeviceAtXRNode(finger != 0 ? XRNode.RightHand : XRNode.LeftHand);
+                    CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(finger != 0 ? XRNode.RightHand : XRNode.LeftHand);
                     device.SendHapticImpulse(0, 0.06f, 0.02f);
                 }
             }

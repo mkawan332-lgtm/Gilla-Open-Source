@@ -93,7 +93,7 @@ public class HandFeedback : MonoBehaviour
 				float strength = Mathf.Clamp01(speed / hardHitSpeed);
 				Collider surface = Surfaces.Under(at, gt.minimumRaycastDistance + 0.03f, gt.locomotionEnabledLayers.value);
 				Play(at, surface, Mathf.Clamp01(strength) * 0.65f + 0.35f);
-				InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+				CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
 				if (device.isValid)
 				{
 					device.SendHapticImpulse(0, hapticMin + (hapticMax - hapticMin) * Mathf.Clamp01(strength), hapticSeconds);

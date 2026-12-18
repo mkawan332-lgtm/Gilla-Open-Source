@@ -268,7 +268,7 @@ public class MonsterAnimEvents : MonoBehaviour
 
 	private static void Buzz(XRNode node, float amp, float seconds)
 	{
-		InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+		CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
 		if (device.isValid)
 		{
 			device.SendHapticImpulse(0, Mathf.Clamp01(amp), seconds);

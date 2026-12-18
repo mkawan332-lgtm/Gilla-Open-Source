@@ -3,7 +3,9 @@ name: Build Gilla Cardboard APK
 # ============================================================================
 #  Gilla — Port Cardboard (Android) — Build automático via GitHub Actions
 #  Este workflow aplica o port (scripts novos + manifest) sobre o projeto
-#  original e compila o APK Android. Nenhum script do jogo é alterado.
+#  e compila o APK Android. Adaptacao de ENTRADA aplicada nos scripts
+#  originais (leituras de InputDevices redirecionadas ao shim PortInput);
+#  a logica de jogo nao foi alterada.
 # ============================================================================
 
 on:
@@ -20,210 +22,320 @@ jobs:
 
       - name: Aplicar arquivos do port Cardboard
         run: |
-          mkdir -p "$(dirname 'Assets/CardboardPort/Scripts/CardboardHandDevice.cs')"
-          cat > 'Assets/CardboardPort/Scripts/CardboardHandDevice.cs' << 'EOF_CARDHAND'
-          // CardboardHandDevice.cs
+          mkdir -p "$(dirname 'Assets/CardboardPort/Scripts/PortInput.cs')"
+          cat > 'Assets/CardboardPort/Scripts/PortInput.cs' << 'EOF_PORTINPUT'
+          // PortInput.cs
           // ============================================================================
           //  Gilla — Port Cardboard (Android)
-          //  Dispositivos XR "mão esquerda / mão direita" alimentados pelo rastreamento
-          //  de mãos da câmera traseira.
+          //  PONTO ÚNICO de entrada do jogo. Os scripts originais leem entrada por
+          //  UnityEngine.XR.InputDevices.GetDeviceAtXRNode(...) + device.TryGetFeatureValue
+          //  (~36 arquivos). Este arquivo fornece a MESMA superfície de API, porém:
           //
-          //  POR QUE ESTE ARQUIVO EXISTE
-          //  ---------------------------
-          //  O jogo original lê entrada de duas formas:
-          //    1) InputDevice.TryGetFeatureValue(CommonUsages.trigger / grip /
-          //       primaryButton / secondaryButton / primary2DAxis ...)   -> botões
-          //    2) Transforms de mão/cabeça do rig XR (locomoção Gorilla Tag) -> poses
+          //    - XRNode.Head  -> repassa para o dispositivo LEGADO real (o plugin
+          //                      Google Cardboard fornece a cabeça via subsistema XR
+          //                      nativo — funciona sem alteração);
+          //    - XRNode.LeftHand / RightHand -> serve o estado das "mãos" do port
+          //                      (MediaPipe + gestos, gravados em PortInput.Left/Right
+          //                      pelo GestureMapper / TouchHandDriver).
           //
-          //  Em vez de reescrever qualquer script do jogo, este arquivo cria dois
-          //  dispositivos XR (Input System) que expõem EXATAMENTE os mesmos canais.
-          //  Assim, InputDevices.GetDeviceAtXRNode(XRNode.LeftHand) passa a retornar
-          //  a mão rastreada, e TODOS os scripts originais (GillaHands, HandPoser,
-          //  GillaSticks, MonsterPlayer, ShopStand etc.) funcionam sem nenhuma alteração.
-          //
-          //  NENHUM script original foi modificado. Este arquivo é 100% novo.
+          //  Assim, TODOS os scripts originais funcionam sem reescrever sua lógica;
+          //  a adaptação de entrada fica concentrada no port.
           // ============================================================================
           
           using System.Collections.Generic;
           using UnityEngine;
-          using UnityEngine.InputSystem;
-          using UnityEngine.InputSystem.Layouts;
-          using UnityEngine.InputSystem.XR;
-          using UnityEngine.Scripting;
           using UnityEngine.XR;
           
           namespace CardboardPort
           {
-              /// <summary>
-              /// Classe base de uma "mão" virtual. Herdar de XRController dá de graça
-              /// todos os controles (trigger, grip, botões, stick, pose, trackingState),
-              /// que são exatamente os que o jogo lê.
-              /// </summary>
-              public abstract class CardboardHandDeviceBase : XRController
+              /// <summary>Estado de uma "mão" virtual, no mesmo espaço do devicePosition
+              /// legado (espaço local do rig Player — o mesmo que o TrackedPose lê).</summary>
+              public struct PortHandState
               {
-                  /// <summary>Empurra pose (posição/rotação em metros, espaço de tracking).</summary>
-                  public void SetPose(Vector3 position, Quaternion rotation, bool tracked)
+                  public bool everSeen;     // já recebeu pose ao menos uma vez (=> isValid)
+                  public bool tracked;      // rastreando agora (ou dentro da graça)
+                  public Vector3 position;
+                  public Quaternion rotation;
+                  public float trigger;
+                  public float grip;
+                  public bool primary;
+                  public bool secondary;
+                  public Vector2 stick;     // sem thumbstick no modo mãos (zero)
+              }
+          
+              /// <summary>Estado global escrito pelos drivers do port e lido pelo shim.</summary>
+              public static class PortInput
+              {
+                  public static PortHandState Left;
+                  public static PortHandState Right;
+          
+                  public static void SetLeft(Vector3 pos, Quaternion rot, bool tracked,
+                      float trigger, float grip, bool primary, bool secondary, Vector2 stick)
                   {
-                      InputSystem.QueueDeltaStateEvent(devicePosition, position);
-                      InputSystem.QueueDeltaStateEvent(deviceRotation, rotation);
-                      InputSystem.QueueDeltaStateEvent(isTracked, tracked);
-                      InputSystem.QueueDeltaStateEvent(
-                          trackingState,
-                          tracked
-                              ? (int)(InputTrackingState.Position | InputTrackingState.Rotation)
-                              : (int)InputTrackingState.None);
+                      var st = Left;
+                      st.everSeen = true;
+                      st.tracked = tracked;
+                      st.position = pos;
+                      st.rotation = rot;
+                      st.trigger = trigger;
+                      st.grip = grip;
+                      st.primary = primary;
+                      st.secondary = secondary;
+                      st.stick = stick;
+                      Left = st;
                   }
           
-                  /// <summary>Empurra botões/eixos (valores já mapeados a partir dos gestos).</summary>
-                  public void SetButtons(float trigger, float grip, bool primary, bool secondary, Vector2 stick)
+                  public static void SetRight(Vector3 pos, Quaternion rot, bool tracked,
+                      float trigger, float grip, bool primary, bool secondary, Vector2 stick)
                   {
-                      InputSystem.QueueDeltaStateEvent(this.trigger, trigger);
-                      InputSystem.QueueDeltaStateEvent(this.grip, grip);
-                      InputSystem.QueueDeltaStateEvent(primaryButton, primary);
-                      InputSystem.QueueDeltaStateEvent(secondaryButton, secondary);
-                      InputSystem.QueueDeltaStateEvent(primary2DAxis, stick);
+                      var st = Right;
+                      st.everSeen = true;
+                      st.tracked = tracked;
+                      st.position = pos;
+                      st.rotation = rot;
+                      st.trigger = trigger;
+                      st.grip = grip;
+                      st.primary = primary;
+                      st.secondary = secondary;
+                      st.stick = stick;
+                      Right = st;
+                  }
+          
+                  /// <summary>Pose da cabeça no espaço LOCAL do rig (= espaço que o
+                  /// TrackedPose grava em head.localPosition). Fonte: a transform da
+                  /// Camera.main (filha do Head). Fallback: dispositivo XR legado.</summary>
+                  public static bool TryGetHeadLocalPose(out Vector3 pos, out Quaternion rot)
+                  {
+                      var cam = Camera.main;
+                      Transform head = cam != null ? cam.transform.parent : null;
+                      if (head != null)
+                      {
+                          pos = head.localPosition;
+                          rot = head.localRotation;
+                          return true;
+                      }
+                      if (cam != null)
+                      {
+                          pos = cam.transform.position;
+                          rot = cam.transform.rotation;
+                          return true;
+                      }
+                      var d = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(XRNode.Head);
+                      if (d.isValid &&
+                          d.TryGetFeatureValue(CommonUsages.devicePosition, out pos) &&
+                          d.TryGetFeatureValue(CommonUsages.deviceRotation, out rot))
+                      {
+                          return true;
+                      }
+                      pos = Vector3.zero;
+                      rot = Quaternion.identity;
+                      return false;
                   }
               }
           
-              // A "commonUsage" LeftHand/RightHand é o que faz XRController.leftHand e
-              // InputDevices.GetDeviceAtXRNode(XRNode.LeftHand) encontrarem o dispositivo.
-              [Preserve, InputControlLayout(displayName = "Cardboard Left Hand", commonUsages = new[] { "XR", "LeftHand" })]
-              public class CardboardLeftHandDevice : CardboardHandDeviceBase { }
-          
-              [Preserve, InputControlLayout(displayName = "Cardboard Right Hand", commonUsages = new[] { "XR", "RightHand" })]
-              public class CardboardRightHandDevice : CardboardHandDeviceBase { }
-          
               /// <summary>
-              /// Cria/registra os dois dispositivos e oferece o ponto único de escrita
-              /// usado pelo GestureMapper / TouchHandDriver.
+              /// Fachada com a mesma superfície de UnityEngine.XR.InputDevice usada pelos
+              /// scripts originais (isValid, TryGetFeatureValue dos 5 tipos usados,
+              /// SendHapticImpulse). Struct, como o tipo original.
               /// </summary>
-              public static class CardboardHandDevices
+              public struct PortInputDevice
               {
-                  public static CardboardLeftHandDevice Left;
-                  public static CardboardRightHandDevice Right;
+                  public enum Kind : byte { Invalid = 0, Real = 1, Hand = 2 }
           
-                  [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-                  static void RegisterLayouts()
+                  public Kind kind;
+                  public XRNode node;                       // usado quando kind == Hand
+                  private UnityEngine.XR.InputDevice _real; // usado quando kind == Real
+          
+                  public static PortInputDevice MakeReal(UnityEngine.XR.InputDevice d)
                   {
-                      InputSystem.RegisterLayout<CardboardLeftHandDevice>(
-                          matches: new InputDeviceMatcher().WithProduct("Cardboard Left Hand"));
-                      InputSystem.RegisterLayout<CardboardRightHandDevice>(
-                          matches: new InputDeviceMatcher().WithProduct("Cardboard Right Hand"));
+                      return new PortInputDevice { kind = Kind.Real, _real = d };
                   }
           
-                  /// <summary>Chamado pelo bootstrap. Seguro chamar mais de uma vez.</summary>
-                  public static void Initialize()
+                  public static PortInputDevice MakeHand(XRNode n)
                   {
-                      if (Left == null)
-                          Left = Create<CardboardLeftHandDevice>("Cardboard Left Hand", InputDeviceCharacteristics.Left);
-                      if (Right == null)
-                          Right = Create<CardboardRightHandDevice>("Cardboard Right Hand", InputDeviceCharacteristics.Right);
+                      return new PortInputDevice { kind = Kind.Hand, node = n };
                   }
           
-                  static T Create<T>(string product, InputDeviceCharacteristics hand) where T : CardboardHandDeviceBase
+                  public bool isValid
                   {
-                      // O descritor diz ao subsistema XR (ponte p/ InputDevices legado):
-                      //  - quais características o dispositivo tem (mão esquerda/direita)
-                      //  - quais features ele expõe e de que tipo
-                      // Os tipos abaixo seguem o mapeamento oficial do XR SDK:
-                      //   devicePosition -> Axis3D, deviceRotation -> Rotation,
-                      //   trigger/grip -> Axis1D, botões -> Binary, stick -> Axis2D,
-                      //   isTracked -> Binary, trackingState -> DiscreteStates (uint).
-                      var descriptor = new XRDeviceDescriptor
+                      get
                       {
-                          deviceName = product,
-                          manufacturer = "CardboardPort",
-                          serialNumber = product,
-                          characteristics = InputDeviceCharacteristics.TrackedDevice
-                                            | InputDeviceCharacteristics.HeldInHand
-                                            | hand,
-                          inputFeatures = new List<XRFeatureDescriptor>
+                          switch (kind)
                           {
-                              new XRFeatureDescriptor { name = "devicePosition",  featureType = FeatureType.Axis3D },
-                              new XRFeatureDescriptor { name = "deviceRotation",  featureType = FeatureType.Rotation },
-                              new XRFeatureDescriptor { name = "trigger",         featureType = FeatureType.Axis1D },
-                              new XRFeatureDescriptor { name = "grip",            featureType = FeatureType.Axis1D },
-                              new XRFeatureDescriptor { name = "primaryButton",   featureType = FeatureType.Binary },
-                              new XRFeatureDescriptor { name = "secondaryButton", featureType = FeatureType.Binary },
-                              new XRFeatureDescriptor { name = "primary2DAxis",   featureType = FeatureType.Axis2D },
-                              new XRFeatureDescriptor { name = "isTracked",       featureType = FeatureType.Binary },
-                              new XRFeatureDescriptor { name = "trackingState",   featureType = FeatureType.DiscreteStates },
+                              case Kind.Real: return _real.isValid;
+                              case Kind.Hand:
+                                  return node == XRNode.LeftHand
+                                      ? PortInput.Left.everSeen
+                                      : PortInput.Right.everSeen;
+                              default: return false;
                           }
-                      };
+                      }
+                  }
           
-                      var description = new InputDeviceDescription
+                  private PortHandState HandState
+                  {
+                      get { return node == XRNode.LeftHand ? PortInput.Left : PortInput.Right; }
+                  }
+          
+                  // ---- bool: isTracked / primaryButton / secondaryButton / userPresence
+                  public bool TryGetFeatureValue(InputFeatureUsage<bool> usage, out bool value)
+                  {
+                      if (kind == Kind.Real) return _real.TryGetFeatureValue(usage, out value);
+                      if (kind == Kind.Hand)
                       {
-                          product = product,
-                          manufacturer = "CardboardPort",
-                          capabilities = descriptor.ToJson()
-                      };
-          
-                      return (T)InputSystem.AddDevice(description);
+                          var st = HandState;
+                          if (usage.name == CommonUsages.isTracked.name) { value = st.tracked; return true; }
+                          if (usage.name == CommonUsages.primaryButton.name) { value = st.primary; return true; }
+                          if (usage.name == CommonUsages.secondaryButton.name) { value = st.secondary; return true; }
+                      }
+                      value = false;
+                      return false;
                   }
           
-                  // ---- API pública usada pelo mapeamento de gestos -------------------
-          
-                  public static void SetLeftPose(Vector3 p, Quaternion r, bool tracked)
+                  // ---- float: trigger / grip
+                  public bool TryGetFeatureValue(InputFeatureUsage<float> usage, out float value)
                   {
-                      if (Left != null) Left.SetPose(p, r, tracked);
+                      if (kind == Kind.Real) return _real.TryGetFeatureValue(usage, out value);
+                      if (kind == Kind.Hand)
+                      {
+                          var st = HandState;
+                          if (usage.name == CommonUsages.trigger.name) { value = st.trigger; return true; }
+                          if (usage.name == CommonUsages.grip.name) { value = st.grip; return true; }
+                      }
+                      value = 0f;
+                      return false;
                   }
           
-                  public static void SetRightPose(Vector3 p, Quaternion r, bool tracked)
+                  // ---- Vector2: primary2DAxis (thumbstick — zero no modo só-mãos)
+                  public bool TryGetFeatureValue(InputFeatureUsage<Vector2> usage, out Vector2 value)
                   {
-                      if (Right != null) Right.SetPose(p, r, tracked);
+                      if (kind == Kind.Real) return _real.TryGetFeatureValue(usage, out value);
+                      if (kind == Kind.Hand)
+                      {
+                          if (usage.name == CommonUsages.primary2DAxis.name)
+                          {
+                              value = HandState.stick;
+                              return true;
+                          }
+                      }
+                      value = Vector2.zero;
+                      return false;
                   }
           
-                  public static void SetLeftButtons(float trigger, float grip, bool primary, bool secondary, Vector2 stick)
+                  // ---- Vector3: devicePosition
+                  public bool TryGetFeatureValue(InputFeatureUsage<Vector3> usage, out Vector3 value)
                   {
-                      if (Left != null) Left.SetButtons(trigger, grip, primary, secondary, stick);
+                      if (kind == Kind.Real) return _real.TryGetFeatureValue(usage, out value);
+                      if (kind == Kind.Hand)
+                      {
+                          if (usage.name == CommonUsages.devicePosition.name)
+                          {
+                              value = HandState.position;
+                              return true;
+                          }
+                      }
+                      value = Vector3.zero;
+                      return false;
                   }
           
-                  public static void SetRightButtons(float trigger, float grip, bool primary, bool secondary, Vector2 stick)
+                  // ---- Quaternion: deviceRotation
+                  public bool TryGetFeatureValue(InputFeatureUsage<Quaternion> usage, out Quaternion value)
                   {
-                      if (Right != null) Right.SetButtons(trigger, grip, primary, secondary, stick);
+                      if (kind == Kind.Real) return _real.TryGetFeatureValue(usage, out value);
+                      if (kind == Kind.Hand)
+                      {
+                          if (usage.name == CommonUsages.deviceRotation.name)
+                          {
+                              value = HandState.rotation;
+                              return true;
+                          }
+                      }
+                      value = Quaternion.identity;
+                      return false;
+                  }
+          
+                  // ---- Haptics: o celular não tem vibração por canal XR; no-op seguro.
+                  public bool SendHapticImpulse(uint channel, float amplitude, float duration)
+                  {
+                      if (kind == Kind.Real) return _real.SendHapticImpulse(channel, amplitude, duration);
+                      return false;
+                  }
+              }
+          
+              /// <summary>Substituto de UnityEngine.XR.InputDevices para o port.</summary>
+              public static class PortInputDevices
+              {
+                  public static PortInputDevice GetDeviceAtXRNode(XRNode node)
+                  {
+                      if (node == XRNode.LeftHand) return PortInputDevice.MakeHand(XRNode.LeftHand);
+                      if (node == XRNode.RightHand) return PortInputDevice.MakeHand(XRNode.RightHand);
+                      if (node == XRNode.Head)
+                          return PortInputDevice.MakeReal(
+                              UnityEngine.XR.InputDevices.GetDeviceAtXRNode(XRNode.Head));
+                      return default(PortInputDevice); // inválido (olhos, etc.)
+                  }
+          
+                  public static int GetDevicesWithCharacteristics(
+                      InputDeviceCharacteristics characteristics, List<PortInputDevice> inputDevices)
+                  {
+                      int n = 0;
+                      if ((characteristics & InputDeviceCharacteristics.Left) != 0)
+                      {
+                          inputDevices.Add(PortInputDevice.MakeHand(XRNode.LeftHand));
+                          n++;
+                      }
+                      if ((characteristics & InputDeviceCharacteristics.Right) != 0)
+                      {
+                          inputDevices.Add(PortInputDevice.MakeHand(XRNode.RightHand));
+                          n++;
+                      }
+                      return n;
                   }
               }
           }
-          EOF_CARDHAND
+          EOF_PORTINPUT
           mkdir -p "$(dirname 'Assets/CardboardPort/Scripts/MediaPipeHandTracker.cs')"
           cat > 'Assets/CardboardPort/Scripts/MediaPipeHandTracker.cs' << 'EOF_MEDIAPIPE'
           // MediaPipeHandTracker.cs
           // ============================================================================
           //  Gilla — Port Cardboard (Android)
           //  Rastreamento de mãos pela CÂMERA TRASEIRA usando MediaPipe Hands
-          //  (plugin com.github.homuler.mediapipe).
+          //  (plugin com.github.homuler.mediapipe v0.16.3 — API verificada).
           //
           //  *** ESTE É O ÚNICO ARQUIVO QUE FALA COM A API DO PLUGIN MEDIAPIPE. ***
-          //  Todo o resto do port (gestos, dispositivo XR, jogo) NÃO depende do
-          //  MediaPipe: consome apenas a struct HandFrame abaixo. Se a versão do
-          //  plugin mudar alguma assinatura, o ajuste é só aqui dentro.
+          //  Todo o resto do port (gestos, shim de entrada, jogo) NÃO depende do
+          //  MediaPipe: consome apenas a struct HandFrame abaixo.
           //
-          //  Pipeline:
+          //  Pipeline (padrão do sample oficial PoseLandmarkerRunner, modo CPU):
           //    WebCamTexture (câmera traseira, baixa resolução)
-          //      -> TextureFramePool (Image do MediaPipe)
-          //      -> HandLandmarker (LIVE_STREAM, callback em thread separada)
-          //      -> HandFrame (21 pontos normalizados + mão esquerda/direita)
+          //      -> TextureFramePool.ReadTextureOnCPU -> BuildCPUImage
+          //      -> HandLandmarker (LIVE_STREAM, callback)
+          //      -> HandFrame (21 pontos normalizados já em orientação correta)
           //
-          //  O callback do MediaPipe roda em BACKGROUND THREAD: aqui só gravamos
-          //  dados "plain" (sem Unity API). O GestureMapper lê no Update (main thread).
+          //  O callback pode rodar fora da main thread: aqui só gravamos dados "plain"
+          //  (sem Unity API). O GestureMapper lê no Update (main thread).
           // ============================================================================
           
           using System.Collections;
+          using System.Collections.Generic;
+          using System.Diagnostics;
           using Mediapipe;
           using Mediapipe.Tasks.Core;
           using Mediapipe.Tasks.Vision.Core;
           using Mediapipe.Tasks.Vision.HandLandmarker;
           using UnityEngine;
+          using UnityEngine.Networking;
+          using Debug = UnityEngine.Debug;
           
           namespace CardboardPort
           {
-              /// <summary>Uma mão detectada: 21 pontos em coordenadas normalizadas da
-              /// imagem (x: 0=esquerda..1=direita, y: 0=topo..1=baixo, z: profundidade
-              /// relativa ao pulso — negativo = mais perto da câmera).</summary>
+              /// <summary>Uma mão detectada: 21 pontos normalizados já rotacionados para
+              /// "cima" da imagem (x: 0=esquerda..1=direita do usuário, y: 0=topo..1=baixo,
+              /// z: profundidade relativa — negativo = mais perto da câmera).</summary>
               public struct HandFrame
               {
                   public bool present;
-                  public bool isLeft;          // mão esquerda ANATÔMICA (do usuário)
+                  public bool isLeft;          // mão esquerda ANATÔMICA do usuário
                   public float confidence;
                   public Vector3[] points;     // 21 pontos (índices MediaPipe)
               }
@@ -240,9 +352,17 @@ jobs:
                   [Header("Modelo")]
                   public string modelFileName = "hand_landmarker.task"; // em StreamingAssets
           
-                  // Último resultado (escrito na thread do MediaPipe, lido na main thread).
-                  public HandFrame Left = new HandFrame();
-                  public HandFrame Right = new HandFrame();
+                  [Header("Orientação da imagem")]
+                  [Tooltip("O vídeo da câmera traseira chega rotacionado (retrato). " +
+                           "Se as mãos aparecerem rotacionadas 90°, desmarque esta opção.")]
+                  public bool rotateImage = true;
+                  [Tooltip("MediaPipe assume imagem espelhada (front camera). Com a " +
+                           "traseira (não espelhada) os rótulos Left/Right vêm trocados.")]
+                  public bool swapHandedness = true;
+          
+                  // Último resultado (pode ser escrito fora da main thread).
+                  public HandFrame Left;
+                  public HandFrame Right;
                   public volatile bool HasNewData;
                   public bool IsRunning { get; private set; }
           
@@ -252,6 +372,8 @@ jobs:
                   ImageProcessingOptions _imageProcessingOptions;
                   Coroutine _loop;
                   bool _running;
+                  int _cachedRotation; // angle da webcam (lido na main thread, gravado no loop)
+                  readonly Stopwatch _clock = Stopwatch.StartNew();
           
                   void Awake() { Instance = this; }
           
@@ -268,10 +390,13 @@ jobs:
                       _running = false;
                       IsRunning = false;
                       if (_loop != null) StopCoroutine(_loop);
+                      _loop = null;
                       if (_webcam != null) { _webcam.Stop(); _webcam = null; }
                       if (_landmarker != null) { _landmarker.Close(); _landmarker = null; }
                       if (_framePool != null) { _framePool.Dispose(); _framePool = null; }
                   }
+          
+                  void OnDestroy() { StopTracking(); }
           
                   IEnumerator Run()
                   {
@@ -290,66 +415,107 @@ jobs:
           
                       _webcam = new WebCamTexture(camName, cameraWidth, cameraHeight, cameraFps);
                       _webcam.Play();
-                      yield return new WaitUntil(() => _webcam.isPlaying && _webcam.width > 0);
-                      Debug.Log($"[CardboardPort] Câmera: {_webcam.deviceName} {_webcam.width}x{_webcam.height}");
+                      yield return new WaitUntil(() => _webcam.isPlaying && _webcam.width > 16);
+                      Debug.Log($"[CardboardPort] Câmera: {_webcam.deviceName} " +
+                                $"{_webcam.width}x{_webcam.height} rot={_webcam.videoRotationAngle}");
           
-                      // ---- 2) Modelo (StreamingAssets) ----------------------------
-                      yield return Mediapipe.Unity.AssetLoader.PrepareAssetAsync(modelFileName);
+                      // ---- 2) Modelo: copia de StreamingAssets p/ persistentDataPath
+                      //         (no Android o StreamingAssets fica dentro do APK; o
+                      //         MediaPipe precisa de um CAMINHO DE ARQUIVO real).
+                      string modelPath = Application.streamingAssetsPath + "/" + modelFileName;
+                      if (modelPath.Contains("://")) // Android: jar:file://...
+                      {
+                          string dest = System.IO.Path.Combine(
+                              Application.persistentDataPath, modelFileName);
+                          using (var req = UnityWebRequest.Get(modelPath))
+                          {
+                              yield return req.SendWebRequest();
+                              if (req.result != UnityWebRequest.Result.Success)
+                              {
+                                  Debug.LogError($"[CardboardPort] Falha ao baixar modelo: {req.error}");
+                                  yield break;
+                              }
+                              System.IO.File.WriteAllBytes(dest, req.downloadHandler.data);
+                          }
+                          modelPath = dest;
+                      }
+                      else if (!System.IO.File.Exists(modelPath))
+                      {
+                          Debug.LogError($"[CardboardPort] Modelo não encontrado: {modelPath}");
+                          yield break;
+                      }
           
-                      // ---- 3) Task HandLandmarker (LIVE_STREAM) -------------------
+                      // ---- 3) Task HandLandmarker (LIVE_STREAM, CPU) ---------------
                       var baseOptions = new BaseOptions(
                           BaseOptions.Delegate.CPU,
-                          modelAssetPath: modelFileName);
+                          modelAssetPath: modelPath);
                       var options = new HandLandmarkerOptions(
                           baseOptions: baseOptions,
                           runningMode: RunningMode.LIVE_STREAM,
                           numHands: 2,
                           resultCallback: OnHandLandmarkDetectionOutput);
-                      _landmarker = HandLandmarker.CreateFromOptions(options, Mediapipe.Unity.GpuManager.GpuResources);
+                      _landmarker = HandLandmarker.CreateFromOptions(options);
           
                       _framePool = new Mediapipe.Unity.Experimental.TextureFramePool(
                           _webcam.width, _webcam.height, TextureFormat.RGBA32, 10);
+                      // rotationDegrees sempre 0 (a rotação do vídeo tratada aqui embaixo).
                       _imageProcessingOptions = new ImageProcessingOptions(rotationDegrees: 0);
           
                       Debug.Log("[CardboardPort] MediaPipe HandLandmarker pronto.");
           
-                      // ---- 4) Loop de detecção ------------------------------------
+                      // ---- 4) Loop de detecção (padrão do sample oficial) ----------
+                      var waitForEndOfFrame = new WaitForEndOfFrame();
                       while (_running)
                       {
-                          if (_webcam != null && _webcam.didUpdateThisFrame)
-                          {
-                              using (var image = _framePool.Acquire())
-                              {
-                                  image.CopyTextureToTexture(_webcam);
-                                  _landmarker.DetectAsync(image, GetTimestampMillis(), _imageProcessingOptions);
-                              }
-                          }
-                          yield return null;
+                          yield return waitForEndOfFrame;
+                          if (_webcam == null || !_webcam.didUpdateThisFrame) continue;
+                          if (_framePool == null) continue;
+                          _cachedRotation = _webcam.videoRotationAngle;
+          
+                          if (!_framePool.TryGetTextureFrame(out var textureFrame))
+                              continue; // pool ocupado; tenta no próximo frame
+          
+                          textureFrame.ReadTextureOnCPU(_webcam, flipHorizontally: false,
+                                                        flipVertically: false);
+                          var image = textureFrame.BuildCPUImage();
+                          textureFrame.Release();
+          
+                          _landmarker.DetectAsync(image, _clock.ElapsedMilliseconds,
+                                                  _imageProcessingOptions);
                       }
                   }
           
-                  // Chamado pela thread do MediaPipe (background). NÃO chamar Unity API aqui.
-                  void OnHandLandmarkDetectionOutput(HandLandmarkerResult result, Image image, long timestamp)
+                  // Pode rodar fora da main thread: só grava dados plain.
+                  void OnHandLandmarkDetectionOutput(HandLandmarkerResult result, Image image,
+                                                     long timestamp)
                   {
                       var left = new HandFrame();
                       var right = new HandFrame();
           
-                      if (result != null && result.handLandmarks != null)
+                      if (result.handLandmarks != null)
                       {
                           for (int i = 0; i < result.handLandmarks.Count; i++)
                           {
-                              var frame = new HandFrame { present = true };
-                              var pts = result.handLandmarks[i].landmarks;
-                              frame.points = new Vector3[pts.Count];
-                              for (int j = 0; j < pts.Count; j++)
-                                  frame.points[j] = new Vector3(pts[j].x, pts[j].y, pts[j].z);
+                              var lm = result.handLandmarks[i].landmarks;
+                              if (lm == null || lm.Count < 21) continue;
           
-                              if (result.handedness != null && i < result.handedness.Count
-                                  && result.handedness[i].categories.Count > 0)
+                              var frame = new HandFrame { present = true };
+                              frame.points = new Vector3[21];
+                              for (int j = 0; j < 21; j++)
+                                  frame.points[j] = ToUpright(lm[j].x, lm[j].y, lm[j].z);
+          
+                              if (result.handedness != null && i < result.handedness.Count &&
+                                  result.handedness[i].categories != null &&
+                                  result.handedness[i].categories.Count > 0)
                               {
                                   var cat = result.handedness[i].categories[0];
-                                  frame.isLeft = cat.categoryName == "Left";
+                                  bool mpLeft = cat.categoryName == "Left";
+                                  frame.isLeft = swapHandedness ? !mpLeft : mpLeft;
                                   frame.confidence = cat.score;
+                              }
+                              else
+                              {
+                                  frame.isLeft = false;
                               }
           
                               if (frame.isLeft) left = frame; else right = frame;
@@ -361,7 +527,27 @@ jobs:
                       HasNewData = true;
                   }
           
-                  static long GetTimestampMillis() => (long)(Time.time * 1000.0);
+                  // Converte coordenadas normalizadas do textura (possible rotacionada)
+                  // para "cima": x 0..1 esquerda->direita do usuário, y 0..1 topo->baixo.
+                  Vector3 ToUpright(float x, float y, float z)
+                  {
+                      if (rotateImage)
+                      {
+                          int angle = _cachedRotation;
+                          if (angle != 0)
+                          {
+                              // Rotaciona o conteúdo CCW pelo ângulo (y-up centrado).
+                              float rad = angle * Mathf.Deg2Rad;
+                              float cx = x - 0.5f;
+                              float cy = 0.5f - y; // y-up
+                              float rx = cx * Mathf.Cos(rad) - cy * Mathf.Sin(rad);
+                              float ry = cx * Mathf.Sin(rad) + cy * Mathf.Cos(rad);
+                              x = rx + 0.5f;
+                              y = 0.5f - ry;
+                          }
+                      }
+                      return new Vector3(x, y, z);
+                  }
               }
           }
           EOF_MEDIAPIPE
@@ -371,7 +557,8 @@ jobs:
           // ============================================================================
           //  Gilla — Port Cardboard (Android)
           //  Converte os 21 pontos do MediaPipe em pose + botões das "mãos" virtuais,
-          //  alimentando o CardboardHandDevices (que o jogo lê sem nenhuma alteração).
+          //  alimentando o PortInput (shim que os scripts originais leem via
+          //  InputDevices.GetDeviceAtXRNode).
           //
           //  MAPEAMENTO (pedido original):
           //    pinça (polegar+indicador)  -> grip      (pegar/agarrar)
@@ -387,6 +574,10 @@ jobs:
           //  (limitada a um alcance confortável à frente do jogador). A locomoção
           //  Gorilla Tag (empurrar com as mãos) funciona de forma aproximada — limitação
           //  conhecida e aceita no escopo deste port.
+          //
+          //  A pose é composta com a cabeça (Camera.main.transform.parent = Head, no
+          //  mesmo espaço local que o TrackedPose grava), então as mãos acompanham o
+          //  giro de cabeça do Cardboard.
           //
           //  Inclui: suavização (filtro exponencial) e tratamento de perda de
           //  rastreamento (mantém a última pose em vez de "teleportar" a mão).
@@ -451,11 +642,14 @@ jobs:
                       if (_tracker == null) return;
           
                       float now = Time.time;
-                      ProcessHand(_tracker.Left, _left, isLeftHand: true, now);
-                      ProcessHand(_tracker.Right, _right, isLeftHand: false, now);
+                      bool headOk = PortInput.TryGetHeadLocalPose(out Vector3 headPos,
+                                                                  out Quaternion headRot);
+                      ProcessHand(_tracker.Left, _left, isLeftHand: true, now, headOk, headPos, headRot);
+                      ProcessHand(_tracker.Right, _right, isLeftHand: false, now, headOk, headPos, headRot);
                   }
           
-                  void ProcessHand(HandFrame frame, HandState st, bool isLeftHand, float now)
+                  void ProcessHand(HandFrame frame, HandState st, bool isLeftHand, float now,
+                                   bool headOk, Vector3 headPos, Quaternion headRot)
                   {
                       bool fresh = frame.present && frame.points != null && frame.points.Length == 21;
           
@@ -464,8 +658,8 @@ jobs:
                           st.lastSeenTime = now;
                           st.tracked = true;
           
-                          Vector3 targetPos = MapPosition(frame.points);
-                          Quaternion targetRot = MapRotation(frame.points);
+                          Vector3 targetPos = MapPosition(frame.points, headOk, headPos, headRot);
+                          Quaternion targetRot = MapRotation(frame.points, headOk, headRot);
           
                           if (!st.hasPose)
                           {
@@ -504,44 +698,49 @@ jobs:
                       Vector2 stick = Vector2.zero; // sem thumbstick no modo mãos
                       if (isLeftHand)
                       {
-                          CardboardHandDevices.SetLeftPose(st.smoothPos, st.smoothRot, tracked);
-                          CardboardHandDevices.SetLeftButtons(trigger, grip, primary, secondary, stick);
+                          PortInput.SetLeft(st.smoothPos, st.smoothRot, tracked,
+                                            trigger, grip, primary, secondary, stick);
                       }
                       else
                       {
-                          CardboardHandDevices.SetRightPose(st.smoothPos, st.smoothRot, tracked);
-                          CardboardHandDevices.SetRightButtons(trigger, grip, primary, secondary, stick);
+                          PortInput.SetRight(st.smoothPos, st.smoothRot, tracked,
+                                             trigger, grip, primary, secondary, stick);
                       }
                   }
           
-                  // ---- Posição: imagem 2D -> espaço de tracking (origem no jogador) --
-                  Vector3 MapPosition(Vector3[] p)
+                  // ---- Posição: imagem 2D -> espaço local do rig (Player) ----------
+                  // Composta com a cabeça: pos = headPos + headRot * delta, onde delta
+                  // é à frente da cabeça (+Z local) com deslocamentos laterais/verticais
+                  // vindos da imagem. headOk=false => apenas o delta (identidade).
+                  Vector3 MapPosition(Vector3[] p, bool headOk, Vector3 headPos, Quaternion headRot)
                   {
                       Vector3 wrist = p[WRIST];
           
-                      // Câmera traseira aponta p/ frente (mesma orientação do usuário):
-                      //   imagem x: 0=esquerda..1=direita  -> mundo x: -X..+X
-                      //   imagem y: 0=topo..1=baixo        -> mundo y: +Y..-Y
-                      float x = (wrist.x - 0.5f) * 2f * reachX;
-                      float y = baseHeight + (0.5f - wrist.y) * 2f * reachY;
+                      // Profundidade à frente (z relativo do MediaPipe: negativo = mais perto).
+                      float ahead = Mathf.Clamp(baseForward + wrist.z * zScale, minForward, maxForward);
+                      float depthScale = ahead / Mathf.Max(0.01f, baseForward);
           
-                      // z relativo do MediaPipe (negativo = mais perto da câmera/usuário).
-                      float forward = Mathf.Clamp(baseForward + wrist.z * zScale, minForward, maxForward);
-                      float z = -forward; // frente = -Z no espaço de tracking
+                      // Imagem: x 0=esq..1=dir -> lateral; y 0=topo..1=baixo -> vertical.
+                      float x = (wrist.x - 0.5f) * 2f * reachX * depthScale;
+                      float y = (0.5f - wrist.y) * 2f * reachY * depthScale;
           
-                      return new Vector3(x, y, z);
+                      Vector3 delta = new Vector3(x, y, ahead); // +Z = à frente da cabeça
+                      if (headOk)
+                          return headPos + headRot * delta;
+                      return delta;
                   }
           
                   // ---- Rotação: direção do dedo médio vira o "apontar" da mão -------
-                  Quaternion MapRotation(Vector3[] p)
+                  Quaternion MapRotation(Vector3[] p, bool headOk, Quaternion headRot)
                   {
                       Vector3 wrist = p[WRIST];
                       Vector3 mcp = p[MIDDLE_MCP];
                       Vector3 dir = new Vector3(mcp.x - wrist.x, wrist.y - mcp.y, 0f);
-                      if (dir.sqrMagnitude < 1e-6f) return Quaternion.identity;
+                      if (dir.sqrMagnitude < 1e-6f) dir = Vector3.up;
                       dir.Normalize();
-                      // Aponta a mão ao longo do dedo médio; "up" aproximado.
-                      return Quaternion.LookRotation(dir, Vector3.up);
+                      // Aponta a mão ao longo do dedo médio; compõe com a cabeça.
+                      Quaternion local = Quaternion.LookRotation(dir, Vector3.up);
+                      return headOk ? headRot * local : local;
                   }
           
                   // ---- Gestos --------------------------------------------------------
@@ -619,7 +818,7 @@ jobs:
                   public float reachY = 0.38f;
                   public float forward = 0.45f;
           
-                  readonly Vector3[] _pos = new Vector3[2];
+                  readonly Vector3[] _localDelta = new Vector3[2]; // delta local à frente da cabeça
                   readonly bool[] _active = new bool[2];
                   readonly bool[] _grip = new bool[2];
                   readonly bool[] _triggerPulse = new bool[2];
@@ -635,21 +834,27 @@ jobs:
                       HandlePointer(0, isMouse: true);
                       HandleTouches();
           
+                      bool headOk = PortInput.TryGetHeadLocalPose(out Vector3 headPos,
+                                                                  out Quaternion headRot);
+          
                       for (int h = 0; h < 2; h++)
                       {
                           if (!_active[h]) continue;
-                          Quaternion rot = Quaternion.identity;
+                          Quaternion rot = headOk ? headRot : Quaternion.identity;
                           float trigger = _triggerPulse[h] ? 1f : 0f;
                           float grip = _grip[h] ? 1f : 0f;
+                          Vector3 pos = headOk
+                              ? headPos + headRot * _localDelta[h]
+                              : new Vector3(_localDelta[h].x, baseHeight + _localDelta[h].y, _localDelta[h].z);
                           if (h == 0)
                           {
-                              CardboardHandDevices.SetLeftPose(_pos[h], rot, true);
-                              CardboardHandDevices.SetLeftButtons(trigger, grip, false, false, Vector2.zero);
+                              PortInput.SetLeft(pos, rot, true, trigger, grip, false, false,
+                                                Vector2.zero);
                           }
                           else
                           {
-                              CardboardHandDevices.SetRightPose(_pos[h], rot, true);
-                              CardboardHandDevices.SetRightButtons(trigger, grip, false, false, Vector2.zero);
+                              PortInput.SetRight(pos, rot, true, trigger, grip, false, false,
+                                                 Vector2.zero);
                           }
                       }
                   }
@@ -663,9 +868,9 @@ jobs:
                       if (Input.GetMouseButtonUp(1)) { _active[1] = false; _grip[1] = false; }
           
                       if (_active[0] && Input.mousePosition.x < Screen.width * 0.5f)
-                          _pos[0] = ScreenToPose(Input.mousePosition);
+                          _localDelta[0] = ScreenToPose(Input.mousePosition);
                       if (_active[1] && Input.mousePosition.x >= Screen.width * 0.5f)
-                          _pos[1] = ScreenToPose(Input.mousePosition);
+                          _localDelta[1] = ScreenToPose(Input.mousePosition);
                   }
           
                   void HandleTouches()
@@ -677,12 +882,12 @@ jobs:
                           {
                               case TouchPhase.Began:
                                   _active[hand] = true;
-                                  _pos[hand] = ScreenToPose(t.position);
+                                  _localDelta[hand] = ScreenToPose(t.position);
                                   _touchStart[hand] = Time.time;
                                   break;
                               case TouchPhase.Moved:
                               case TouchPhase.Stationary:
-                                  _pos[hand] = ScreenToPose(t.position);
+                                  _localDelta[hand] = ScreenToPose(t.position);
                                   // Segurar parado por um instante = grip.
                                   _grip[hand] = (Time.time - _touchStart[hand]) > 0.25f;
                                   break;
@@ -697,13 +902,15 @@ jobs:
                       }
                   }
           
+                  // Delta local à frente da cabeça (+Z local = à frente). Composição
+                  // com a cabeça é feita no Update (mesmo espaço do TrackedPose).
                   Vector3 ScreenToPose(Vector2 screen)
                   {
                       float nx = screen.x / Screen.width;   // 0..1
                       float ny = screen.y / Screen.height;  // 0..1 (baixo..cima)
                       float x = (nx - 0.5f) * 2f * reachX;
-                      float y = baseHeight + (ny - 0.5f) * 2f * reachY;
-                      return new Vector3(x, y, -forward);
+                      float y = (ny - 0.5f) * 2f * reachY;
+                      return new Vector3(x, y, forward);
                   }
               }
           }
@@ -849,9 +1056,9 @@ jobs:
           // CardboardPortBootstrap.cs
           // ============================================================================
           //  Gilla — Port Cardboard (Android)
-          //  Ponto de entrada do port: cria os dispositivos de mão, pede permissão de
-          //  câmera, ajusta a qualidade para celulares intermediários (Poco) e liga o
-          //  rastreamento + calibração.
+          //  Ponto de entrada do port: pede permissão de câmera, ajusta a qualidade
+          //  para celulares intermediários (Poco) e liga o rastreamento de mãos +
+          //  calibração. A entrada do jogo é servida pelo shim PortInput.
           //
           //  Coloque este componente (e os demais do port) numa GameObject na cena
           //  inicial (Loading). Ele NÃO altera nenhum objeto do jogo original.
@@ -889,32 +1096,29 @@ jobs:
           
                   IEnumerator Start()
                   {
-                      // 1) Dispositivos XR das mãos (o jogo passa a enxergá-los).
-                      CardboardHandDevices.Initialize();
-          
-                      // 2) Qualidade / desempenho.
+                      // 1) Qualidade / desempenho.
                       Application.targetFrameRate = targetFrameRate;
                       QualitySettings.vSyncCount = 0; // o Cardboard controla o vsync
                       Debug.Log($"[CardboardPort] targetFrameRate={targetFrameRate}, renderScale={renderScale}");
           
-                      // 3) Permissão de câmera (Android).
+                      // 2) Permissão de câmera (Android).
                       if (!Application.isEditor)
                       {
                           var op = Application.RequestUserAuthorization(UserAuthorization.WebCam);
                           yield return op;
-                          if (op.isValid && op.denied)
+                          if (!Application.HasUserAuthorization(UserAuthorization.WebCam))
                           {
                               Debug.LogError("[CardboardPort] Permissão de câmera negada. Sem câmera, o rastreamento de mãos não funciona.");
                           }
                       }
           
-                      // 4) Monta os componentes do port.
+                      // 3) Monta os componentes do port.
                       _tracker = gameObject.AddComponent<MediaPipeHandTracker>();
                       _gestureMapper = gameObject.AddComponent<GestureMapper>();
                       _touchDriver = gameObject.AddComponent<TouchHandDriver>();
                       _calibration = gameObject.AddComponent<CalibrationScreen>();
           
-                      // 5) Liga a entrada escolhida.
+                      // 4) Liga a entrada escolhida.
                       if (useHandTracking)
                       {
                           _touchDriver.enabled_ = false;

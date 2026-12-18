@@ -419,7 +419,7 @@ public partial class MonsterPlayer
         }
         strain = strain * strain * 0.5f;
         Buzz(XRNode.LeftHand, strain, 0.05f);
-        InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.RightHand);
         if (device.isValid)
         {
             device.SendHapticImpulse(0, strain, 0.05f);

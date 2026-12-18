@@ -91,7 +91,7 @@ public class ScrollDrum : MonoBehaviour
             }
             if (finger >= 0)
             {
-                InputDevice device = InputDevices.GetDeviceAtXRNode(finger == 0 ? XRNode.LeftHand : XRNode.RightHand);
+                CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(finger == 0 ? XRNode.LeftHand : XRNode.RightHand);
                 device.SendHapticImpulse(0, 0.15f, 0.02f);
             }
         }

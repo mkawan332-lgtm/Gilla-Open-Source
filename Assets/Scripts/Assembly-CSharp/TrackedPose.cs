@@ -34,7 +34,7 @@ public class TrackedPose : MonoBehaviour
 
 	private void Apply()
 	{
-		InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+		CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
 		bool tracked = false;
 		Vector3 pos = Vector3.zero;
 		Quaternion rot = default(Quaternion);
@@ -86,7 +86,7 @@ public class TrackedPose : MonoBehaviour
 			bool apply = true;
 			if (isHand)
 			{
-				InputDevice headDevice = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+				CardboardPort.PortInputDevice headDevice = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.Head);
 				bool gotHead = headDevice.TryGetFeatureValue(CommonUsages.devicePosition, out headPos);
 				if (lost)
 				{

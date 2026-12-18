@@ -592,7 +592,7 @@ public class GillaMusicPanel : MonoBehaviour
                 float d;
                 if (Live(s) && Hits(s, ray, LaserReach, out d) && d < surfaceDist) surfaceDist = d;
             }
-            UnityEngine.XR.InputDevice dev = InputDevices.GetDeviceAtXRNode(i == 1 ? XRNode.RightHand : XRNode.LeftHand);
+            CardboardPort.PortInputDevice dev = CardboardPort.PortInputDevices.GetDeviceAtXRNode(i == 1 ? XRNode.RightHand : XRNode.LeftHand);
             float tv = 0f;
             bool trig = dev.isValid && dev.TryGetFeatureValue(UnityEngine.XR.CommonUsages.trigger, out tv) && tv > 0.7f;
             RaycastHit keyHit = default;

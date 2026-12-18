@@ -2,7 +2,8 @@
 // ============================================================================
 //  Gilla — Port Cardboard (Android)
 //  Converte os 21 pontos do MediaPipe em pose + botões das "mãos" virtuais,
-//  alimentando o CardboardHandDevices (que o jogo lê sem nenhuma alteração).
+//  alimentando o PortInput (shim que os scripts originais leem via
+//  InputDevices.GetDeviceAtXRNode).
 //
 //  MAPEAMENTO (pedido original):
 //    pinça (polegar+indicador)  -> grip      (pegar/agarrar)
@@ -18,6 +19,10 @@
 //  (limitada a um alcance confortável à frente do jogador). A locomoção
 //  Gorilla Tag (empurrar com as mãos) funciona de forma aproximada — limitação
 //  conhecida e aceita no escopo deste port.
+//
+//  A pose é composta com a cabeça (Camera.main.transform.parent = Head, no
+//  mesmo espaço local que o TrackedPose grava), então as mãos acompanham o
+//  giro de cabeça do Cardboard.
 //
 //  Inclui: suavização (filtro exponencial) e tratamento de perda de
 //  rastreamento (mantém a última pose em vez de "teleportar" a mão).
@@ -82,11 +87,14 @@ namespace CardboardPort
             if (_tracker == null) return;
 
             float now = Time.time;
-            ProcessHand(_tracker.Left, _left, isLeftHand: true, now);
-            ProcessHand(_tracker.Right, _right, isLeftHand: false, now);
+            bool headOk = PortInput.TryGetHeadLocalPose(out Vector3 headPos,
+                                                        out Quaternion headRot);
+            ProcessHand(_tracker.Left, _left, isLeftHand: true, now, headOk, headPos, headRot);
+            ProcessHand(_tracker.Right, _right, isLeftHand: false, now, headOk, headPos, headRot);
         }
 
-        void ProcessHand(HandFrame frame, HandState st, bool isLeftHand, float now)
+        void ProcessHand(HandFrame frame, HandState st, bool isLeftHand, float now,
+                         bool headOk, Vector3 headPos, Quaternion headRot)
         {
             bool fresh = frame.present && frame.points != null && frame.points.Length == 21;
 
@@ -95,8 +103,8 @@ namespace CardboardPort
                 st.lastSeenTime = now;
                 st.tracked = true;
 
-                Vector3 targetPos = MapPosition(frame.points);
-                Quaternion targetRot = MapRotation(frame.points);
+                Vector3 targetPos = MapPosition(frame.points, headOk, headPos, headRot);
+                Quaternion targetRot = MapRotation(frame.points, headOk, headRot);
 
                 if (!st.hasPose)
                 {
@@ -135,44 +143,49 @@ namespace CardboardPort
             Vector2 stick = Vector2.zero; // sem thumbstick no modo mãos
             if (isLeftHand)
             {
-                CardboardHandDevices.SetLeftPose(st.smoothPos, st.smoothRot, tracked);
-                CardboardHandDevices.SetLeftButtons(trigger, grip, primary, secondary, stick);
+                PortInput.SetLeft(st.smoothPos, st.smoothRot, tracked,
+                                  trigger, grip, primary, secondary, stick);
             }
             else
             {
-                CardboardHandDevices.SetRightPose(st.smoothPos, st.smoothRot, tracked);
-                CardboardHandDevices.SetRightButtons(trigger, grip, primary, secondary, stick);
+                PortInput.SetRight(st.smoothPos, st.smoothRot, tracked,
+                                   trigger, grip, primary, secondary, stick);
             }
         }
 
-        // ---- Posição: imagem 2D -> espaço de tracking (origem no jogador) --
-        Vector3 MapPosition(Vector3[] p)
+        // ---- Posição: imagem 2D -> espaço local do rig (Player) ----------
+        // Composta com a cabeça: pos = headPos + headRot * delta, onde delta
+        // é à frente da cabeça (+Z local) com deslocamentos laterais/verticais
+        // vindos da imagem. headOk=false => apenas o delta (identidade).
+        Vector3 MapPosition(Vector3[] p, bool headOk, Vector3 headPos, Quaternion headRot)
         {
             Vector3 wrist = p[WRIST];
 
-            // Câmera traseira aponta p/ frente (mesma orientação do usuário):
-            //   imagem x: 0=esquerda..1=direita  -> mundo x: -X..+X
-            //   imagem y: 0=topo..1=baixo        -> mundo y: +Y..-Y
-            float x = (wrist.x - 0.5f) * 2f * reachX;
-            float y = baseHeight + (0.5f - wrist.y) * 2f * reachY;
+            // Profundidade à frente (z relativo do MediaPipe: negativo = mais perto).
+            float ahead = Mathf.Clamp(baseForward + wrist.z * zScale, minForward, maxForward);
+            float depthScale = ahead / Mathf.Max(0.01f, baseForward);
 
-            // z relativo do MediaPipe (negativo = mais perto da câmera/usuário).
-            float forward = Mathf.Clamp(baseForward + wrist.z * zScale, minForward, maxForward);
-            float z = -forward; // frente = -Z no espaço de tracking
+            // Imagem: x 0=esq..1=dir -> lateral; y 0=topo..1=baixo -> vertical.
+            float x = (wrist.x - 0.5f) * 2f * reachX * depthScale;
+            float y = (0.5f - wrist.y) * 2f * reachY * depthScale;
 
-            return new Vector3(x, y, z);
+            Vector3 delta = new Vector3(x, y, ahead); // +Z = à frente da cabeça
+            if (headOk)
+                return headPos + headRot * delta;
+            return delta;
         }
 
         // ---- Rotação: direção do dedo médio vira o "apontar" da mão -------
-        Quaternion MapRotation(Vector3[] p)
+        Quaternion MapRotation(Vector3[] p, bool headOk, Quaternion headRot)
         {
             Vector3 wrist = p[WRIST];
             Vector3 mcp = p[MIDDLE_MCP];
             Vector3 dir = new Vector3(mcp.x - wrist.x, wrist.y - mcp.y, 0f);
-            if (dir.sqrMagnitude < 1e-6f) return Quaternion.identity;
+            if (dir.sqrMagnitude < 1e-6f) dir = Vector3.up;
             dir.Normalize();
-            // Aponta a mão ao longo do dedo médio; "up" aproximado.
-            return Quaternion.LookRotation(dir, Vector3.up);
+            // Aponta a mão ao longo do dedo médio; compõe com a cabeça.
+            Quaternion local = Quaternion.LookRotation(dir, Vector3.up);
+            return headOk ? headRot * local : local;
         }
 
         // ---- Gestos --------------------------------------------------------

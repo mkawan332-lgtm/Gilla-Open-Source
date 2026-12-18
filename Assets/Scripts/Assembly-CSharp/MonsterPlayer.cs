@@ -288,7 +288,7 @@ public partial class MonsterPlayer : MonoBehaviour
         heldRight = right;
         heldSince = Time.time;
         swung = Vector3.zero;
-        InputDevice dev = InputDevices.GetDeviceAtXRNode(right ? XRNode.RightHand : XRNode.LeftHand);
+        CardboardPort.PortInputDevice dev = CardboardPort.PortInputDevices.GetDeviceAtXRNode(right ? XRNode.RightHand : XRNode.LeftHand);
         if (dev.isValid)
             dev.SendHapticImpulse(0, 0.8f, 0.15f);
     }

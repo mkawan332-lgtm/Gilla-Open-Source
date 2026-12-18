@@ -354,7 +354,7 @@ public partial class MonsterPlayer : MonoBehaviour
                 XRNode[] nodes = new XRNode[] { XRNode.LeftHand, XRNode.RightHand };
                 for (int i = 0; i < nodes.Length; i++)
                 {
-                    InputDevice device = InputDevices.GetDeviceAtXRNode(nodes[i]);
+                    CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(nodes[i]);
                     device.SendHapticImpulse(0u, 0.35f, 0.08f);
                 }
             }

@@ -398,7 +398,7 @@ public partial class CosmeticTerminal : MonoBehaviour
         pressFlash = 0.15f;
         if (finger >= 0)
         {
-            UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(finger != 0 ? XRNode.RightHand : XRNode.LeftHand);
+            CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(finger != 0 ? XRNode.RightHand : XRNode.LeftHand);
             device.SendHapticImpulse(0, 0.35f, 0.04f);
         }
         if (thing == "button") return;
@@ -766,7 +766,7 @@ public partial class CosmeticTerminal : MonoBehaviour
         }
         if (finger >= 0)
         {
-            UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(finger != 0 ? XRNode.RightHand : XRNode.LeftHand);
+            CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(finger != 0 ? XRNode.RightHand : XRNode.LeftHand);
             device.SendHapticImpulse(0, holdFill * 0.3f + 0.1f, dt * 1.5f);
         }
         dirty = true;

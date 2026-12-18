@@ -1,9 +1,9 @@
 // CardboardPortBootstrap.cs
 // ============================================================================
 //  Gilla — Port Cardboard (Android)
-//  Ponto de entrada do port: cria os dispositivos de mão, pede permissão de
-//  câmera, ajusta a qualidade para celulares intermediários (Poco) e liga o
-//  rastreamento + calibração.
+//  Ponto de entrada do port: pede permissão de câmera, ajusta a qualidade
+//  para celulares intermediários (Poco) e liga o rastreamento de mãos +
+//  calibração. A entrada do jogo é servida pelo shim PortInput.
 //
 //  Coloque este componente (e os demais do port) numa GameObject na cena
 //  inicial (Loading). Ele NÃO altera nenhum objeto do jogo original.
@@ -41,32 +41,29 @@ namespace CardboardPort
 
         IEnumerator Start()
         {
-            // 1) Dispositivos XR das mãos (o jogo passa a enxergá-los).
-            CardboardHandDevices.Initialize();
-
-            // 2) Qualidade / desempenho.
+            // 1) Qualidade / desempenho.
             Application.targetFrameRate = targetFrameRate;
             QualitySettings.vSyncCount = 0; // o Cardboard controla o vsync
             Debug.Log($"[CardboardPort] targetFrameRate={targetFrameRate}, renderScale={renderScale}");
 
-            // 3) Permissão de câmera (Android).
+            // 2) Permissão de câmera (Android).
             if (!Application.isEditor)
             {
                 var op = Application.RequestUserAuthorization(UserAuthorization.WebCam);
                 yield return op;
-                if (op.isValid && op.denied)
+                if (!Application.HasUserAuthorization(UserAuthorization.WebCam))
                 {
                     Debug.LogError("[CardboardPort] Permissão de câmera negada. Sem câmera, o rastreamento de mãos não funciona.");
                 }
             }
 
-            // 4) Monta os componentes do port.
+            // 3) Monta os componentes do port.
             _tracker = gameObject.AddComponent<MediaPipeHandTracker>();
             _gestureMapper = gameObject.AddComponent<GestureMapper>();
             _touchDriver = gameObject.AddComponent<TouchHandDriver>();
             _calibration = gameObject.AddComponent<CalibrationScreen>();
 
-            // 5) Liga a entrada escolhida.
+            // 4) Liga a entrada escolhida.
             if (useHandTracking)
             {
                 _touchDriver.enabled_ = false;

@@ -330,7 +330,7 @@ public partial class MonsterPlayer : MonoBehaviour
         ape.RPC_Kill();
         killCooldown = 1f;
         Buzz(XRNode.LeftHand, 1f, 0.3f);
-        InputDevice device = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(XRNode.RightHand);
         if (device.isValid)
         {
             device.SendHapticImpulse(0, 1f, 0.3f);

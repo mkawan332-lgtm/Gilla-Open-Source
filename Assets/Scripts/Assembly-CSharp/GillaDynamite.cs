@@ -273,7 +273,7 @@ public class GillaDynamite : NetworkBehaviour
             {
                 buzzAt = Time.time + 0.09f;
                 XRNode node = item.Hand != 0 ? XRNode.RightHand : XRNode.LeftHand;
-                UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+                CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
                 device.SendHapticImpulse(0, Burnt * 0.25f + 0.08f, 0.06f);
             }
         }
@@ -311,7 +311,7 @@ public class GillaDynamite : NetworkBehaviour
                 if ((uint)hand < 2)
                 {
                     XRNode node = hand != 0 ? XRNode.RightHand : XRNode.LeftHand;
-                    UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+                    CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
                     device.SendHapticImpulse(0, 0.6f, 0.12f);
                 }
             }
@@ -542,7 +542,7 @@ public class GillaDynamite : NetworkBehaviour
             }
             node = XRNode.RightHand;
         }
-        UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+        CardboardPort.PortInputDevice device = CardboardPort.PortInputDevices.GetDeviceAtXRNode(node);
         bool pressed = false;
         if (device.isValid)
         {

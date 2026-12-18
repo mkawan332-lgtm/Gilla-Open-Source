@@ -8,7 +8,7 @@ using UnityEngine.InputSystem.XR;
 
 public static class GillaSticks
 {
-	private static readonly List<InputDevice> devices = new List<InputDevice>();
+	private static readonly List<CardboardPort.PortInputDevice> devices = new List<CardboardPort.PortInputDevice>();
 
 	// Redux: the keyboard rig's WASD, standing in for the left stick on PC.
 	public static bool DeskOn;
@@ -25,13 +25,13 @@ public static class GillaSticks
 		InputDeviceCharacteristics chars = hand == XRNode.LeftHand
 			? (InputDeviceCharacteristics)0x140
 			: (InputDeviceCharacteristics)0x240;
-		InputDevices.GetDevicesWithCharacteristics(chars, devices);
-		InputDevice nodeDevice = InputDevices.GetDeviceAtXRNode(hand);
+		CardboardPort.PortInputDevices.GetDevicesWithCharacteristics(chars, devices);
+		CardboardPort.PortInputDevice nodeDevice = CardboardPort.PortInputDevices.GetDeviceAtXRNode(hand);
 		if (nodeDevice.isValid && !devices.Contains(nodeDevice))
 		{
 			devices.Add(nodeDevice);
 		}
-		foreach (InputDevice device in devices)
+		foreach (CardboardPort.PortInputDevice device in devices)
 		{
 			if (!device.isValid)
 			{

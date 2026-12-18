@@ -28,7 +28,7 @@ namespace CardboardPort
         public float reachY = 0.38f;
         public float forward = 0.45f;
 
-        readonly Vector3[] _pos = new Vector3[2];
+        readonly Vector3[] _localDelta = new Vector3[2]; // delta local à frente da cabeça
         readonly bool[] _active = new bool[2];
         readonly bool[] _grip = new bool[2];
         readonly bool[] _triggerPulse = new bool[2];
@@ -44,21 +44,27 @@ namespace CardboardPort
             HandlePointer(0, isMouse: true);
             HandleTouches();
 
+            bool headOk = PortInput.TryGetHeadLocalPose(out Vector3 headPos,
+                                                        out Quaternion headRot);
+
             for (int h = 0; h < 2; h++)
             {
                 if (!_active[h]) continue;
-                Quaternion rot = Quaternion.identity;
+                Quaternion rot = headOk ? headRot : Quaternion.identity;
                 float trigger = _triggerPulse[h] ? 1f : 0f;
                 float grip = _grip[h] ? 1f : 0f;
+                Vector3 pos = headOk
+                    ? headPos + headRot * _localDelta[h]
+                    : new Vector3(_localDelta[h].x, baseHeight + _localDelta[h].y, _localDelta[h].z);
                 if (h == 0)
                 {
-                    CardboardHandDevices.SetLeftPose(_pos[h], rot, true);
-                    CardboardHandDevices.SetLeftButtons(trigger, grip, false, false, Vector2.zero);
+                    PortInput.SetLeft(pos, rot, true, trigger, grip, false, false,
+                                      Vector2.zero);
                 }
                 else
                 {
-                    CardboardHandDevices.SetRightPose(_pos[h], rot, true);
-                    CardboardHandDevices.SetRightButtons(trigger, grip, false, false, Vector2.zero);
+                    PortInput.SetRight(pos, rot, true, trigger, grip, false, false,
+                                       Vector2.zero);
                 }
             }
         }
@@ -72,9 +78,9 @@ namespace CardboardPort
             if (Input.GetMouseButtonUp(1)) { _active[1] = false; _grip[1] = false; }
 
             if (_active[0] && Input.mousePosition.x < Screen.width * 0.5f)
-                _pos[0] = ScreenToPose(Input.mousePosition);
+                _localDelta[0] = ScreenToPose(Input.mousePosition);
             if (_active[1] && Input.mousePosition.x >= Screen.width * 0.5f)
-                _pos[1] = ScreenToPose(Input.mousePosition);
+                _localDelta[1] = ScreenToPose(Input.mousePosition);
         }
 
         void HandleTouches()
@@ -86,12 +92,12 @@ namespace CardboardPort
                 {
                     case TouchPhase.Began:
                         _active[hand] = true;
-                        _pos[hand] = ScreenToPose(t.position);
+                        _localDelta[hand] = ScreenToPose(t.position);
                         _touchStart[hand] = Time.time;
                         break;
                     case TouchPhase.Moved:
                     case TouchPhase.Stationary:
-                        _pos[hand] = ScreenToPose(t.position);
+                        _localDelta[hand] = ScreenToPose(t.position);
                         // Segurar parado por um instante = grip.
                         _grip[hand] = (Time.time - _touchStart[hand]) > 0.25f;
                         break;
@@ -106,13 +112,15 @@ namespace CardboardPort
             }
         }
 
+        // Delta local à frente da cabeça (+Z local = à frente). Composição
+        // com a cabeça é feita no Update (mesmo espaço do TrackedPose).
         Vector3 ScreenToPose(Vector2 screen)
         {
             float nx = screen.x / Screen.width;   // 0..1
             float ny = screen.y / Screen.height;  // 0..1 (baixo..cima)
             float x = (nx - 0.5f) * 2f * reachX;
-            float y = baseHeight + (ny - 0.5f) * 2f * reachY;
-            return new Vector3(x, y, -forward);
+            float y = (ny - 0.5f) * 2f * reachY;
+            return new Vector3(x, y, forward);
         }
     }
 }
