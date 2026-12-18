@@ -1220,6 +1220,7 @@ jobs:
           targetPlatform: Android
           unityVersion: 6000.3.27f1
           containerRegistryImageVersion: "4"
+          allowDirtyBuild: true
           buildName: GillaCardboard
           buildsPath: build
 
