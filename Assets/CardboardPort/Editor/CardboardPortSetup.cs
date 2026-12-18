@@ -113,8 +113,8 @@ namespace CardboardPort.Editor
             string[] guids = AssetDatabase.FindAssets($"t:{loaderType.FullName}");
             if (guids.Length > 0)
             {
-                string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-                var existing = AssetDatabase.LoadAssetAtPath<XRLoader>(path);
+                string existingPath = AssetDatabase.GUIDToAssetPath(guids[0]);
+                var existing = AssetDatabase.LoadAssetAtPath<XRLoader>(existingPath);
                 if (existing != null) return existing;
             }
             // Senão, cria um novo asset de loader.
@@ -133,7 +133,7 @@ namespace CardboardPort.Editor
             // Ajustamos via SerializedObject (API pública e estável).
             var so = new SerializedObject(manager);
             var prop = so.FindProperty("m_Loaders");
-            if (prop == null || !prop.isValid)
+            if (prop == null || !prop.isArray)
             {
                 Debug.LogError("[CardboardPort][Setup] Campo 'm_Loaders' não encontrado no XRManagerSettings.");
                 return;
