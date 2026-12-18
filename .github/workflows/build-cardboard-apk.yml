@@ -1171,13 +1171,24 @@ jobs:
               {
                   static CardboardPortSetup()
                   {
-                      // Pequeno atraso p/ o Package Manager resolver os pacotes novos
-                      // (Cardboard/MediaPipe) antes de procurarmos o loader Cardboard.
+                      // Executa direto (robusto em CI: delayCall pode ser perdido se um
+                      // novo domain reload ocorrer antes do tick) e de novo no próximo
+                      // tick, caso os pacotes ainda estejam sendo resolvidos.
+                      Apply();
                       EditorApplication.delayCall += Apply;
                   }
           
+                  [UnityEditor.Callbacks.DidReloadScripts]
+                  static void OnScriptsReloaded()
+                  {
+                      Apply();
+                  }
+          
+                  static bool _appliedThisDomain;
+          
                   static void Apply()
                   {
+                      if (_appliedThisDomain) return;
                       try
                       {
                           // Garante que estamos configurando o Android.
@@ -1190,6 +1201,7 @@ jobs:
                           ConfigureXRProviders();
                           ConfigureAndroidPlayerSettings();
                           Debug.Log("[CardboardPort][Setup] Configuração XR/Android aplicada.");
+                          _appliedThisDomain = true;
                       }
                       catch (Exception e)
                       {
@@ -1240,7 +1252,8 @@ jobs:
                           foreach (var t in types)
                           {
                               if (t == null || !typeof(XRLoader).IsAssignableFrom(t) || t.IsAbstract) continue;
-                              if (t.Name.IndexOf(namePart, StringComparison.OrdinalIgnoreCase) >= 0)
+                              string full = t.Namespace != null ? t.Namespace + "." + t.Name : t.Name;
+                              if (full.IndexOf(namePart, StringComparison.OrdinalIgnoreCase) >= 0)
                                   return t;
                           }
                       }
