@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Manifest customizado do port Cardboard.
+     O Unity faz MERGE deste arquivo com o AndroidManifest gerado.
+     Adiciona a permissão de câmera (necessária p/ o rastreamento de mãos
+     pela câmera traseira). Não remove nem altera nada do manifesto original. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.gilla.cardboard">
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+
+</manifest>

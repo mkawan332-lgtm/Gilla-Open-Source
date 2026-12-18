@@ -1,0 +1,19 @@
+MODELO DE RASTREAMENTO DE MÃOS (MediaPipe Hand Landmarker)
+==========================================================
+
+Este projeto precisa do arquivo "hand_landmarker.task" nesta pasta
+(Assets/StreamingAssets/hand_landmarker.task).
+
+O arquivo NÃO é versionado no repositório porque é um modelo binário
+baixado do Google. Ele é baixado automaticamente durante o build
+(veja .github/workflows/build-cardboard-apk.yml, passo
+"Baixar modelo MediaPipe (hand_landmarker.task)").
+
+Se você for compilar localmente, baixe manualmente:
+
+  https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+
+e coloque aqui como "hand_landmarker.task".
+
+Sem este arquivo, o rastreamento de mãos não inicia (o jogo abre,
+mas as mãos virtuais não aparecem).

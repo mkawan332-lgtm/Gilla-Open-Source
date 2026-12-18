@@ -1,0 +1,1233 @@
+name: Build Gilla Cardboard APK
+
+# ============================================================================
+#  Gilla — Port Cardboard (Android) — Build automático via GitHub Actions
+#  Este workflow aplica o port (scripts novos + manifest) sobre o projeto
+#  original e compila o APK Android. Nenhum script do jogo é alterado.
+# ============================================================================
+
+on:
+  workflow_dispatch:   # botão 'Run workflow' no GitHub
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (projeto original)
+        uses: actions/checkout@v4
+
+      - name: Aplicar arquivos do port Cardboard
+        run: |
+          mkdir -p "$(dirname 'Assets/CardboardPort/Scripts/CardboardHandDevice.cs')"
+          cat > 'Assets/CardboardPort/Scripts/CardboardHandDevice.cs' << 'EOF_CARDHAND'
+          // CardboardHandDevice.cs
+          // ============================================================================
+          //  Gilla — Port Cardboard (Android)
+          //  Dispositivos XR "mão esquerda / mão direita" alimentados pelo rastreamento
+          //  de mãos da câmera traseira.
+          //
+          //  POR QUE ESTE ARQUIVO EXISTE
+          //  ---------------------------
+          //  O jogo original lê entrada de duas formas:
+          //    1) InputDevice.TryGetFeatureValue(CommonUsages.trigger / grip /
+          //       primaryButton / secondaryButton / primary2DAxis ...)   -> botões
+          //    2) Transforms de mão/cabeça do rig XR (locomoção Gorilla Tag) -> poses
+          //
+          //  Em vez de reescrever qualquer script do jogo, este arquivo cria dois
+          //  dispositivos XR (Input System) que expõem EXATAMENTE os mesmos canais.
+          //  Assim, InputDevices.GetDeviceAtXRNode(XRNode.LeftHand) passa a retornar
+          //  a mão rastreada, e TODOS os scripts originais (GillaHands, HandPoser,
+          //  GillaSticks, MonsterPlayer, ShopStand etc.) funcionam sem nenhuma alteração.
+          //
+          //  NENHUM script original foi modificado. Este arquivo é 100% novo.
+          // ============================================================================
+          
+          using System.Collections.Generic;
+          using UnityEngine;
+          using UnityEngine.InputSystem;
+          using UnityEngine.InputSystem.Layouts;
+          using UnityEngine.InputSystem.XR;
+          using UnityEngine.Scripting;
+          using UnityEngine.XR;
+          
+          namespace CardboardPort
+          {
+              /// <summary>
+              /// Classe base de uma "mão" virtual. Herdar de XRController dá de graça
+              /// todos os controles (trigger, grip, botões, stick, pose, trackingState),
+              /// que são exatamente os que o jogo lê.
+              /// </summary>
+              public abstract class CardboardHandDeviceBase : XRController
+              {
+                  /// <summary>Empurra pose (posição/rotação em metros, espaço de tracking).</summary>
+                  public void SetPose(Vector3 position, Quaternion rotation, bool tracked)
+                  {
+                      InputSystem.QueueDeltaStateEvent(devicePosition, position);
+                      InputSystem.QueueDeltaStateEvent(deviceRotation, rotation);
+                      InputSystem.QueueDeltaStateEvent(isTracked, tracked);
+                      InputSystem.QueueDeltaStateEvent(
+                          trackingState,
+                          tracked
+                              ? (int)(InputTrackingState.Position | InputTrackingState.Rotation)
+                              : (int)InputTrackingState.None);
+                  }
+          
+                  /// <summary>Empurra botões/eixos (valores já mapeados a partir dos gestos).</summary>
+                  public void SetButtons(float trigger, float grip, bool primary, bool secondary, Vector2 stick)
+                  {
+                      InputSystem.QueueDeltaStateEvent(this.trigger, trigger);
+                      InputSystem.QueueDeltaStateEvent(this.grip, grip);
+                      InputSystem.QueueDeltaStateEvent(primaryButton, primary);
+                      InputSystem.QueueDeltaStateEvent(secondaryButton, secondary);
+                      InputSystem.QueueDeltaStateEvent(primary2DAxis, stick);
+                  }
+              }
+          
+              // A "commonUsage" LeftHand/RightHand é o que faz XRController.leftHand e
+              // InputDevices.GetDeviceAtXRNode(XRNode.LeftHand) encontrarem o dispositivo.
+              [Preserve, InputControlLayout(displayName = "Cardboard Left Hand", commonUsages = new[] { "XR", "LeftHand" })]
+              public class CardboardLeftHandDevice : CardboardHandDeviceBase { }
+          
+              [Preserve, InputControlLayout(displayName = "Cardboard Right Hand", commonUsages = new[] { "XR", "RightHand" })]
+              public class CardboardRightHandDevice : CardboardHandDeviceBase { }
+          
+              /// <summary>
+              /// Cria/registra os dois dispositivos e oferece o ponto único de escrita
+              /// usado pelo GestureMapper / TouchHandDriver.
+              /// </summary>
+              public static class CardboardHandDevices
+              {
+                  public static CardboardLeftHandDevice Left;
+                  public static CardboardRightHandDevice Right;
+          
+                  [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+                  static void RegisterLayouts()
+                  {
+                      InputSystem.RegisterLayout<CardboardLeftHandDevice>(
+                          matches: new InputDeviceMatcher().WithProduct("Cardboard Left Hand"));
+                      InputSystem.RegisterLayout<CardboardRightHandDevice>(
+                          matches: new InputDeviceMatcher().WithProduct("Cardboard Right Hand"));
+                  }
+          
+                  /// <summary>Chamado pelo bootstrap. Seguro chamar mais de uma vez.</summary>
+                  public static void Initialize()
+                  {
+                      if (Left == null)
+                          Left = Create<CardboardLeftHandDevice>("Cardboard Left Hand", InputDeviceCharacteristics.Left);
+                      if (Right == null)
+                          Right = Create<CardboardRightHandDevice>("Cardboard Right Hand", InputDeviceCharacteristics.Right);
+                  }
+          
+                  static T Create<T>(string product, InputDeviceCharacteristics hand) where T : CardboardHandDeviceBase
+                  {
+                      // O descritor diz ao subsistema XR (ponte p/ InputDevices legado):
+                      //  - quais características o dispositivo tem (mão esquerda/direita)
+                      //  - quais features ele expõe e de que tipo
+                      // Os tipos abaixo seguem o mapeamento oficial do XR SDK:
+                      //   devicePosition -> Axis3D, deviceRotation -> Rotation,
+                      //   trigger/grip -> Axis1D, botões -> Binary, stick -> Axis2D,
+                      //   isTracked -> Binary, trackingState -> DiscreteStates (uint).
+                      var descriptor = new XRDeviceDescriptor
+                      {
+                          deviceName = product,
+                          manufacturer = "CardboardPort",
+                          serialNumber = product,
+                          characteristics = InputDeviceCharacteristics.TrackedDevice
+                                            | InputDeviceCharacteristics.HeldInHand
+                                            | hand,
+                          inputFeatures = new List<XRFeatureDescriptor>
+                          {
+                              new XRFeatureDescriptor { name = "devicePosition",  featureType = FeatureType.Axis3D },
+                              new XRFeatureDescriptor { name = "deviceRotation",  featureType = FeatureType.Rotation },
+                              new XRFeatureDescriptor { name = "trigger",         featureType = FeatureType.Axis1D },
+                              new XRFeatureDescriptor { name = "grip",            featureType = FeatureType.Axis1D },
+                              new XRFeatureDescriptor { name = "primaryButton",   featureType = FeatureType.Binary },
+                              new XRFeatureDescriptor { name = "secondaryButton", featureType = FeatureType.Binary },
+                              new XRFeatureDescriptor { name = "primary2DAxis",   featureType = FeatureType.Axis2D },
+                              new XRFeatureDescriptor { name = "isTracked",       featureType = FeatureType.Binary },
+                              new XRFeatureDescriptor { name = "trackingState",   featureType = FeatureType.DiscreteStates },
+                          }
+                      };
+          
+                      var description = new InputDeviceDescription
+                      {
+                          product = product,
+                          manufacturer = "CardboardPort",
+                          capabilities = descriptor.ToJson()
+                      };
+          
+                      return (T)InputSystem.AddDevice(description);
+                  }
+          
+                  // ---- API pública usada pelo mapeamento de gestos -------------------
+          
+                  public static void SetLeftPose(Vector3 p, Quaternion r, bool tracked)
+                  {
+                      if (Left != null) Left.SetPose(p, r, tracked);
+                  }
+          
+                  public static void SetRightPose(Vector3 p, Quaternion r, bool tracked)
+                  {
+                      if (Right != null) Right.SetPose(p, r, tracked);
+                  }
+          
+                  public static void SetLeftButtons(float trigger, float grip, bool primary, bool secondary, Vector2 stick)
+                  {
+                      if (Left != null) Left.SetButtons(trigger, grip, primary, secondary, stick);
+                  }
+          
+                  public static void SetRightButtons(float trigger, float grip, bool primary, bool secondary, Vector2 stick)
+                  {
+                      if (Right != null) Right.SetButtons(trigger, grip, primary, secondary, stick);
+                  }
+              }
+          }
+          EOF_CARDHAND
+          mkdir -p "$(dirname 'Assets/CardboardPort/Scripts/MediaPipeHandTracker.cs')"
+          cat > 'Assets/CardboardPort/Scripts/MediaPipeHandTracker.cs' << 'EOF_MEDIAPIPE'
+          // MediaPipeHandTracker.cs
+          // ============================================================================
+          //  Gilla — Port Cardboard (Android)
+          //  Rastreamento de mãos pela CÂMERA TRASEIRA usando MediaPipe Hands
+          //  (plugin com.github.homuler.mediapipe).
+          //
+          //  *** ESTE É O ÚNICO ARQUIVO QUE FALA COM A API DO PLUGIN MEDIAPIPE. ***
+          //  Todo o resto do port (gestos, dispositivo XR, jogo) NÃO depende do
+          //  MediaPipe: consome apenas a struct HandFrame abaixo. Se a versão do
+          //  plugin mudar alguma assinatura, o ajuste é só aqui dentro.
+          //
+          //  Pipeline:
+          //    WebCamTexture (câmera traseira, baixa resolução)
+          //      -> TextureFramePool (Image do MediaPipe)
+          //      -> HandLandmarker (LIVE_STREAM, callback em thread separada)
+          //      -> HandFrame (21 pontos normalizados + mão esquerda/direita)
+          //
+          //  O callback do MediaPipe roda em BACKGROUND THREAD: aqui só gravamos
+          //  dados "plain" (sem Unity API). O GestureMapper lê no Update (main thread).
+          // ============================================================================
+          
+          using System.Collections;
+          using Mediapipe;
+          using Mediapipe.Tasks.Core;
+          using Mediapipe.Tasks.Vision.Core;
+          using Mediapipe.Tasks.Vision.HandLandmarker;
+          using UnityEngine;
+          
+          namespace CardboardPort
+          {
+              /// <summary>Uma mão detectada: 21 pontos em coordenadas normalizadas da
+              /// imagem (x: 0=esquerda..1=direita, y: 0=topo..1=baixo, z: profundidade
+              /// relativa ao pulso — negativo = mais perto da câmera).</summary>
+              public struct HandFrame
+              {
+                  public bool present;
+                  public bool isLeft;          // mão esquerda ANATÔMICA (do usuário)
+                  public float confidence;
+                  public Vector3[] points;     // 21 pontos (índices MediaPipe)
+              }
+          
+              public class MediaPipeHandTracker : MonoBehaviour
+              {
+                  public static MediaPipeHandTracker Instance;
+          
+                  [Header("Câmera (baixa resolução p/ economizar CPU)")]
+                  public int cameraWidth = 640;
+                  public int cameraHeight = 480;
+                  public int cameraFps = 30;
+          
+                  [Header("Modelo")]
+                  public string modelFileName = "hand_landmarker.task"; // em StreamingAssets
+          
+                  // Último resultado (escrito na thread do MediaPipe, lido na main thread).
+                  public HandFrame Left = new HandFrame();
+                  public HandFrame Right = new HandFrame();
+                  public volatile bool HasNewData;
+                  public bool IsRunning { get; private set; }
+          
+                  WebCamTexture _webcam;
+                  HandLandmarker _landmarker;
+                  Mediapipe.Unity.Experimental.TextureFramePool _framePool;
+                  ImageProcessingOptions _imageProcessingOptions;
+                  Coroutine _loop;
+                  bool _running;
+          
+                  void Awake() { Instance = this; }
+          
+                  public void StartTracking()
+                  {
+                      if (_running) return;
+                      _running = true;
+                      IsRunning = true;
+                      _loop = StartCoroutine(Run());
+                  }
+          
+                  public void StopTracking()
+                  {
+                      _running = false;
+                      IsRunning = false;
+                      if (_loop != null) StopCoroutine(_loop);
+                      if (_webcam != null) { _webcam.Stop(); _webcam = null; }
+                      if (_landmarker != null) { _landmarker.Close(); _landmarker = null; }
+                      if (_framePool != null) { _framePool.Dispose(); _framePool = null; }
+                  }
+          
+                  IEnumerator Run()
+                  {
+                      // ---- 1) Câmera traseira -------------------------------------
+                      var devices = WebCamTexture.devices;
+                      if (devices.Length == 0)
+                      {
+                          Debug.LogError("[CardboardPort] Nenhuma câmera encontrada.");
+                          yield break;
+                      }
+                      // Prefere a traseira (isFrontFacing == false): com o celular no
+                      // Cardboard, ela aponta para frente e enxerga as mãos do usuário.
+                      string camName = devices[0].name;
+                      foreach (var d in devices)
+                          if (!d.isFrontFacing) { camName = d.name; break; }
+          
+                      _webcam = new WebCamTexture(camName, cameraWidth, cameraHeight, cameraFps);
+                      _webcam.Play();
+                      yield return new WaitUntil(() => _webcam.isPlaying && _webcam.width > 0);
+                      Debug.Log($"[CardboardPort] Câmera: {_webcam.deviceName} {_webcam.width}x{_webcam.height}");
+          
+                      // ---- 2) Modelo (StreamingAssets) ----------------------------
+                      yield return Mediapipe.Unity.AssetLoader.PrepareAssetAsync(modelFileName);
+          
+                      // ---- 3) Task HandLandmarker (LIVE_STREAM) -------------------
+                      var baseOptions = new BaseOptions(
+                          BaseOptions.Delegate.CPU,
+                          modelAssetPath: modelFileName);
+                      var options = new HandLandmarkerOptions(
+                          baseOptions: baseOptions,
+                          runningMode: RunningMode.LIVE_STREAM,
+                          numHands: 2,
+                          resultCallback: OnHandLandmarkDetectionOutput);
+                      _landmarker = HandLandmarker.CreateFromOptions(options, Mediapipe.Unity.GpuManager.GpuResources);
+          
+                      _framePool = new Mediapipe.Unity.Experimental.TextureFramePool(
+                          _webcam.width, _webcam.height, TextureFormat.RGBA32, 10);
+                      _imageProcessingOptions = new ImageProcessingOptions(rotationDegrees: 0);
+          
+                      Debug.Log("[CardboardPort] MediaPipe HandLandmarker pronto.");
+          
+                      // ---- 4) Loop de detecção ------------------------------------
+                      while (_running)
+                      {
+                          if (_webcam != null && _webcam.didUpdateThisFrame)
+                          {
+                              using (var image = _framePool.Acquire())
+                              {
+                                  image.CopyTextureToTexture(_webcam);
+                                  _landmarker.DetectAsync(image, GetTimestampMillis(), _imageProcessingOptions);
+                              }
+                          }
+                          yield return null;
+                      }
+                  }
+          
+                  // Chamado pela thread do MediaPipe (background). NÃO chamar Unity API aqui.
+                  void OnHandLandmarkDetectionOutput(HandLandmarkerResult result, Image image, long timestamp)
+                  {
+                      var left = new HandFrame();
+                      var right = new HandFrame();
+          
+                      if (result != null && result.handLandmarks != null)
+                      {
+                          for (int i = 0; i < result.handLandmarks.Count; i++)
+                          {
+                              var frame = new HandFrame { present = true };
+                              var pts = result.handLandmarks[i].landmarks;
+                              frame.points = new Vector3[pts.Count];
+                              for (int j = 0; j < pts.Count; j++)
+                                  frame.points[j] = new Vector3(pts[j].x, pts[j].y, pts[j].z);
+          
+                              if (result.handedness != null && i < result.handedness.Count
+                                  && result.handedness[i].categories.Count > 0)
+                              {
+                                  var cat = result.handedness[i].categories[0];
+                                  frame.isLeft = cat.categoryName == "Left";
+                                  frame.confidence = cat.score;
+                              }
+          
+                              if (frame.isLeft) left = frame; else right = frame;
+                          }
+                      }
+          
+                      Left = left;
+                      Right = right;
+                      HasNewData = true;
+                  }
+          
+                  static long GetTimestampMillis() => (long)(Time.time * 1000.0);
+              }
+          }
+          EOF_MEDIAPIPE
+          mkdir -p "$(dirname 'Assets/CardboardPort/Scripts/GestureMapper.cs')"
+          cat > 'Assets/CardboardPort/Scripts/GestureMapper.cs' << 'EOF_GESTURE'
+          // GestureMapper.cs
+          // ============================================================================
+          //  Gilla — Port Cardboard (Android)
+          //  Converte os 21 pontos do MediaPipe em pose + botões das "mãos" virtuais,
+          //  alimentando o CardboardHandDevices (que o jogo lê sem nenhuma alteração).
+          //
+          //  MAPEAMENTO (pedido original):
+          //    pinça (polegar+indicador)  -> grip      (pegar/agarrar)
+          //    indicador apontado         -> trigger   (gatilho / usar / atacar)
+          //    mão aberta                 -> soltar    (grip = 0)
+          //    posição da mão no mundo    -> posição do controller
+          //    polegar+dedo médio (pinça)  -> primaryButton
+          //    polegar+anelar  (pinça)    -> secondaryButton
+          //    punho fechado              -> grip      (pegar alternativo)
+          //
+          //  A câmera NÃO mede profundidade real: x/y vêm da imagem 2D e o z do
+          //  MediaPipe é relativo. A "profundidade" da mão é estimada a partir dele
+          //  (limitada a um alcance confortável à frente do jogador). A locomoção
+          //  Gorilla Tag (empurrar com as mãos) funciona de forma aproximada — limitação
+          //  conhecida e aceita no escopo deste port.
+          //
+          //  Inclui: suavização (filtro exponencial) e tratamento de perda de
+          //  rastreamento (mantém a última pose em vez de "teleportar" a mão).
+          // ============================================================================
+          
+          using UnityEngine;
+          
+          namespace CardboardPort
+          {
+              public class GestureMapper : MonoBehaviour
+              {
+                  [Header("Espaço de alcance das mãos (metros, à frente do jogador)")]
+                  public float reachX = 0.38f;        // metade da largura útil
+                  public float baseHeight = 1.05f;    // altura central das mãos
+                  public float reachY = 0.38f;        // metade da altura útil
+                  public float baseForward = 0.45f;   // distância central à frente
+                  public float zScale = 0.45f;        // quanto o z relativo modula a distância
+                  public float minForward = 0.15f;
+                  public float maxForward = 0.85f;
+          
+                  [Header("Suavização (maior = mais suave, menor = mais responsivo)")]
+                  public float smoothing = 14f;
+          
+                  [Header("Gestos (razões normalizadas pelo tamanho da mão)")]
+                  public float pinchThreshold = 0.32f;   // dist(polegar, indicador) / tamanho
+                  public float extendedThreshold = 0.72f; // dedo esticado
+                  public float foldedThreshold = 0.55f;   // dedo dobrado
+          
+                  [Header("Perda de rastreamento")]
+                  public float lostGraceSeconds = 0.6f;  // segura a última pose por este tempo
+          
+                  // Índices MediaPipe Hands
+                  const int WRIST = 0, THUMB_TIP = 4;
+                  const int INDEX_MCP = 5, INDEX_TIP = 8;
+                  const int MIDDLE_MCP = 9, MIDDLE_TIP = 12;
+                  const int RING_MCP = 13, RING_TIP = 16;
+                  const int PINKY_MCP = 17, PINKY_TIP = 20;
+          
+                  MediaPipeHandTracker _tracker;
+          
+                  // Estado por mão
+                  readonly HandState _left = new HandState();
+                  readonly HandState _right = new HandState();
+          
+                  class HandState
+                  {
+                      public Vector3 smoothPos;
+                      public Quaternion smoothRot = Quaternion.identity;
+                      public bool hasPose;
+                      public float lastSeenTime = -10f;
+                      public bool tracked;
+                  }
+          
+                  void Start()
+                  {
+                      _tracker = MediaPipeHandTracker.Instance;
+                  }
+          
+                  void Update()
+                  {
+                      if (_tracker == null) _tracker = MediaPipeHandTracker.Instance;
+                      if (_tracker == null) return;
+          
+                      float now = Time.time;
+                      ProcessHand(_tracker.Left, _left, isLeftHand: true, now);
+                      ProcessHand(_tracker.Right, _right, isLeftHand: false, now);
+                  }
+          
+                  void ProcessHand(HandFrame frame, HandState st, bool isLeftHand, float now)
+                  {
+                      bool fresh = frame.present && frame.points != null && frame.points.Length == 21;
+          
+                      if (fresh)
+                      {
+                          st.lastSeenTime = now;
+                          st.tracked = true;
+          
+                          Vector3 targetPos = MapPosition(frame.points);
+                          Quaternion targetRot = MapRotation(frame.points);
+          
+                          if (!st.hasPose)
+                          {
+                              st.smoothPos = targetPos;
+                              st.smoothRot = targetRot;
+                              st.hasPose = true;
+                          }
+                          else
+                          {
+                              float t = 1f - Mathf.Exp(-smoothing * Time.deltaTime);
+                              st.smoothPos = Vector3.Lerp(st.smoothPos, targetPos, t);
+                              st.smoothRot = Quaternion.Slerp(st.smoothRot, targetRot, t);
+                          }
+          
+                          ComputeGestures(frame.points, out float trigger, out float grip,
+                                          out bool primary, out bool secondary);
+          
+                          Push(st, isLeftHand, trigger, grip, primary, secondary, tracked: true);
+                      }
+                      else
+                      {
+                          // Perda de rastreamento: mantém a ÚLTIMA pose (não zera).
+                          bool withinGrace = (now - st.lastSeenTime) <= lostGraceSeconds;
+                          if (st.hasPose)
+                          {
+                              // Durante a graça, continua "tracked" com a última pose.
+                              // Depois, marca como não-rastreado mas mantém a pose.
+                              Push(st, isLeftHand, 0f, 0f, false, false, tracked: withinGrace);
+                          }
+                      }
+                  }
+          
+                  void Push(HandState st, bool isLeftHand, float trigger, float grip,
+                            bool primary, bool secondary, bool tracked)
+                  {
+                      Vector2 stick = Vector2.zero; // sem thumbstick no modo mãos
+                      if (isLeftHand)
+                      {
+                          CardboardHandDevices.SetLeftPose(st.smoothPos, st.smoothRot, tracked);
+                          CardboardHandDevices.SetLeftButtons(trigger, grip, primary, secondary, stick);
+                      }
+                      else
+                      {
+                          CardboardHandDevices.SetRightPose(st.smoothPos, st.smoothRot, tracked);
+                          CardboardHandDevices.SetRightButtons(trigger, grip, primary, secondary, stick);
+                      }
+                  }
+          
+                  // ---- Posição: imagem 2D -> espaço de tracking (origem no jogador) --
+                  Vector3 MapPosition(Vector3[] p)
+                  {
+                      Vector3 wrist = p[WRIST];
+          
+                      // Câmera traseira aponta p/ frente (mesma orientação do usuário):
+                      //   imagem x: 0=esquerda..1=direita  -> mundo x: -X..+X
+                      //   imagem y: 0=topo..1=baixo        -> mundo y: +Y..-Y
+                      float x = (wrist.x - 0.5f) * 2f * reachX;
+                      float y = baseHeight + (0.5f - wrist.y) * 2f * reachY;
+          
+                      // z relativo do MediaPipe (negativo = mais perto da câmera/usuário).
+                      float forward = Mathf.Clamp(baseForward + wrist.z * zScale, minForward, maxForward);
+                      float z = -forward; // frente = -Z no espaço de tracking
+          
+                      return new Vector3(x, y, z);
+                  }
+          
+                  // ---- Rotação: direção do dedo médio vira o "apontar" da mão -------
+                  Quaternion MapRotation(Vector3[] p)
+                  {
+                      Vector3 wrist = p[WRIST];
+                      Vector3 mcp = p[MIDDLE_MCP];
+                      Vector3 dir = new Vector3(mcp.x - wrist.x, wrist.y - mcp.y, 0f);
+                      if (dir.sqrMagnitude < 1e-6f) return Quaternion.identity;
+                      dir.Normalize();
+                      // Aponta a mão ao longo do dedo médio; "up" aproximado.
+                      return Quaternion.LookRotation(dir, Vector3.up);
+                  }
+          
+                  // ---- Gestos --------------------------------------------------------
+                  void ComputeGestures(Vector3[] p, out float trigger, out float grip,
+                                       out bool primary, out bool secondary)
+                  {
+                      trigger = 0f; grip = 0f; primary = false; secondary = false;
+          
+                      float handSize = Vector3.Distance(p[WRIST], p[MIDDLE_MCP]);
+                      if (handSize < 1e-5f) return;
+          
+                      float pinchIndex = Vector3.Distance(p[THUMB_TIP], p[INDEX_TIP]) / handSize;
+                      float pinchMiddle = Vector3.Distance(p[THUMB_TIP], p[MIDDLE_TIP]) / handSize;
+                      float pinchRing = Vector3.Distance(p[THUMB_TIP], p[RING_TIP]) / handSize;
+          
+                      bool indexExt = Ext(p, INDEX_MCP, INDEX_TIP, handSize);
+                      bool middleExt = Ext(p, MIDDLE_MCP, MIDDLE_TIP, handSize);
+                      bool ringExt = Ext(p, RING_MCP, RING_TIP, handSize);
+                      bool pinkyExt = Ext(p, PINKY_MCP, PINKY_TIP, handSize);
+          
+                      bool pinching = pinchIndex < pinchThreshold;
+          
+                      // Pegar: pinça OU punho fechado.
+                      bool fist = !indexExt && !middleExt && !ringExt && !pinkyExt;
+                      if (pinching || fist) grip = 1f;
+          
+                      // Gatilho: indicador apontado e demais dobrados (sem pinça).
+                      if (indexExt && !middleExt && !ringExt && !pinkyExt && !pinching)
+                          trigger = 1f;
+          
+                      // Botões extras por pinças com outros dedos.
+                      if (pinchMiddle < pinchThreshold) primary = true;
+                      if (pinchRing < pinchThreshold) secondary = true;
+          
+                      // Mão aberta (todos esticados, sem pinça) = soltar: grip/trigger já 0.
+                  }
+          
+                  bool Ext(Vector3[] p, int mcp, int tip, float handSize)
+                  {
+                      float r = Vector3.Distance(p[mcp], p[tip]) / handSize;
+                      return r > extendedThreshold;
+                  }
+              }
+          }
+          EOF_GESTURE
+          mkdir -p "$(dirname 'Assets/CardboardPort/Scripts/TouchHandDriver.cs')"
+          cat > 'Assets/CardboardPort/Scripts/TouchHandDriver.cs' << 'EOF_TOUCH'
+          // TouchHandDriver.cs
+          // ============================================================================
+          //  Gilla — Port Cardboard (Android)
+          //  Driver ALTERNATIVO de mãos via toque/mouse.
+          //
+          //  Serve para: (a) testar o jogo sem depender do MediaPipe; (b) fallback caso
+          //  o rastreamento por câmera falhe. NÃO substitui o rastreamento de mãos —
+          //  é só um modo de teste/auxílio.
+          //
+          //  Controles:
+          //    - Toque/esquerda do mouse: mão ESQUERDA (arrastar move; segurar = grip)
+          //    - Toque direita / botão direito do mouse: mão DIREITA
+          //    - Dois toques na mesma metade: grip daquela mão
+          //    - Toque rápido (tap): trigger daquela mão
+          // ============================================================================
+          
+          using UnityEngine;
+          
+          namespace CardboardPort
+          {
+              public class TouchHandDriver : MonoBehaviour
+              {
+                  public bool enabled_ = true;
+          
+                  [Header("Mapeamento toque -> pose")]
+                  public float reachX = 0.38f;
+                  public float baseHeight = 1.05f;
+                  public float reachY = 0.38f;
+                  public float forward = 0.45f;
+          
+                  readonly Vector3[] _pos = new Vector3[2];
+                  readonly bool[] _active = new bool[2];
+                  readonly bool[] _grip = new bool[2];
+                  readonly bool[] _triggerPulse = new bool[2];
+                  readonly float[] _touchStart = new float[2];
+          
+                  void Update()
+                  {
+                      if (!enabled_) return;
+          
+                      // Reseta pulsos de trigger
+                      _triggerPulse[0] = _triggerPulse[1] = false;
+          
+                      HandlePointer(0, isMouse: true);
+                      HandleTouches();
+          
+                      for (int h = 0; h < 2; h++)
+                      {
+                          if (!_active[h]) continue;
+                          Quaternion rot = Quaternion.identity;
+                          float trigger = _triggerPulse[h] ? 1f : 0f;
+                          float grip = _grip[h] ? 1f : 0f;
+                          if (h == 0)
+                          {
+                              CardboardHandDevices.SetLeftPose(_pos[h], rot, true);
+                              CardboardHandDevices.SetLeftButtons(trigger, grip, false, false, Vector2.zero);
+                          }
+                          else
+                          {
+                              CardboardHandDevices.SetRightPose(_pos[h], rot, true);
+                              CardboardHandDevices.SetRightButtons(trigger, grip, false, false, Vector2.zero);
+                          }
+                      }
+                  }
+          
+                  void HandlePointer(int hand, bool isMouse)
+                  {
+                      // Mouse (útil no editor): botão esquerdo = mão esquerda, direito = direita.
+                      if (Input.GetMouseButtonDown(0)) { _active[0] = true; _grip[0] = true; }
+                      if (Input.GetMouseButtonUp(0)) { _active[0] = false; _grip[0] = false; }
+                      if (Input.GetMouseButtonDown(1)) { _active[1] = true; _grip[1] = true; }
+                      if (Input.GetMouseButtonUp(1)) { _active[1] = false; _grip[1] = false; }
+          
+                      if (_active[0] && Input.mousePosition.x < Screen.width * 0.5f)
+                          _pos[0] = ScreenToPose(Input.mousePosition);
+                      if (_active[1] && Input.mousePosition.x >= Screen.width * 0.5f)
+                          _pos[1] = ScreenToPose(Input.mousePosition);
+                  }
+          
+                  void HandleTouches()
+                  {
+                      foreach (var t in Input.touches)
+                      {
+                          int hand = t.position.x < Screen.width * 0.5f ? 0 : 1;
+                          switch (t.phase)
+                          {
+                              case TouchPhase.Began:
+                                  _active[hand] = true;
+                                  _pos[hand] = ScreenToPose(t.position);
+                                  _touchStart[hand] = Time.time;
+                                  break;
+                              case TouchPhase.Moved:
+                              case TouchPhase.Stationary:
+                                  _pos[hand] = ScreenToPose(t.position);
+                                  // Segurar parado por um instante = grip.
+                                  _grip[hand] = (Time.time - _touchStart[hand]) > 0.25f;
+                                  break;
+                              case TouchPhase.Ended:
+                              case TouchPhase.Canceled:
+                                  // Toque rápido = trigger; soltar = fim do grip.
+                                  if ((Time.time - _touchStart[hand]) <= 0.25f) _triggerPulse[hand] = true;
+                                  _active[hand] = false;
+                                  _grip[hand] = false;
+                                  break;
+                          }
+                      }
+                  }
+          
+                  Vector3 ScreenToPose(Vector2 screen)
+                  {
+                      float nx = screen.x / Screen.width;   // 0..1
+                      float ny = screen.y / Screen.height;  // 0..1 (baixo..cima)
+                      float x = (nx - 0.5f) * 2f * reachX;
+                      float y = baseHeight + (ny - 0.5f) * 2f * reachY;
+                      return new Vector3(x, y, -forward);
+                  }
+              }
+          }
+          EOF_TOUCH
+          mkdir -p "$(dirname 'Assets/CardboardPort/Scripts/CalibrationScreen.cs')"
+          cat > 'Assets/CardboardPort/Scripts/CalibrationScreen.cs' << 'EOF_CALIB'
+          // CalibrationScreen.cs
+          // ============================================================================
+          //  Gilla — Port Cardboard (Android)
+          //  Tela de calibração exibida no início: orienta o usuário a posicionar as
+          //  mãos na frente da câmera traseira e confirma quando o rastreamento está
+          //  funcionando, antes de entrar no jogo.
+          //
+          //  É um Canvas em Screen Space (renderizado igual nos dois olhos), simples e
+          //  sem dependências. O botão "Começar" pode ser tocado na tela ou confirmado
+          //  automaticamente quando as duas mãos são detectadas.
+          // ============================================================================
+          
+          using UnityEngine;
+          using UnityEngine.UI;
+          
+          namespace CardboardPort
+          {
+              public class CalibrationScreen : MonoBehaviour
+              {
+                  public static CalibrationScreen Instance;
+          
+                  [Header("UI (opcional — se vazio, cria uma UI mínima)")]
+                  public Text statusText;
+                  public Button startButton;
+                  public GameObject panel;
+          
+                  public bool Calibrated { get; private set; }
+          
+                  MediaPipeHandTracker _tracker;
+                  float _bothHandsTime;
+          
+                  void Awake()
+                  {
+                      Instance = this;
+                      if (panel == null) BuildMinimalUI();
+                      if (startButton != null) startButton.onClick.AddListener(Confirm);
+                      gameObject.SetActive(true);
+                  }
+          
+                  void Start()
+                  {
+                      _tracker = MediaPipeHandTracker.Instance;
+                  }
+          
+                  void Update()
+                  {
+                      if (Calibrated) return;
+          
+                      bool left = _tracker != null && _tracker.Left.present;
+                      bool right = _tracker != null && _tracker.Right.present;
+          
+                      if (statusText != null)
+                      {
+                          if (left && right) statusText.text = "Mãos detectadas! Toque em Começar.";
+                          else if (left || right) statusText.text = "Uma mão detectada. Mostre a outra mão.";
+                          else statusText.text = "Aponte as mãos para a câmera traseira do celular.";
+                      }
+          
+                      // Confirmação automática após 1,2s com as duas mãos visíveis.
+                      if (left && right)
+                      {
+                          _bothHandsTime += Time.deltaTime;
+                          if (_bothHandsTime > 1.2f) Confirm();
+                      }
+                      else _bothHandsTime = 0f;
+                  }
+          
+                  public void Confirm()
+                  {
+                      if (Calibrated) return;
+                      Calibrated = true;
+                      Debug.Log("[CardboardPort] Calibração concluída.");
+                      if (panel != null) panel.SetActive(false);
+                      gameObject.SetActive(false);
+                  }
+          
+                  void BuildMinimalUI()
+                  {
+                      // Canvas simples em Screen Space (mesmo nos dois olhos).
+                      var canvasGo = new GameObject("CalibrationCanvas");
+                      var canvas = canvasGo.AddComponent<Canvas>();
+                      canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                      canvasGo.AddComponent<CanvasScaler>();
+                      canvasGo.AddComponent<GraphicRaycaster>();
+                      canvasGo.transform.SetParent(transform, false);
+          
+                      panel = new GameObject("Panel");
+                      panel.transform.SetParent(canvasGo.transform, false);
+                      var bg = panel.AddComponent<Image>();
+                      bg.color = new Color(0f, 0f, 0f, 0.75f);
+                      var rt = panel.GetComponent<RectTransform>();
+                      rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+                      rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+          
+                      var title = MakeText(panel.transform, "GILLA — Cardboard", 42, new Vector2(0, 120));
+                      var info = MakeText(panel.transform,
+                          "Coloque o celular no suporte Cardboard.\nA câmera traseira vai rastrear suas mãos.\n\nAponte as mãos para a câmera traseira.", 24, new Vector2(0, 20));
+                      statusText = MakeText(panel.transform, "...", 22, new Vector2(0, -90));
+          
+                      var btnGo = new GameObject("StartButton");
+                      btnGo.transform.SetParent(panel.transform, false);
+                      var btnRt = btnGo.AddComponent<RectTransform>();
+                      btnRt.anchorMin = btnRt.anchorMax = new Vector2(0.5f, 0f);
+                      btnRt.offsetMin = new Vector2(-140, 40);
+                      btnRt.offsetMax = new Vector2(140, 110);
+                      var btnImg = btnGo.AddComponent<Image>();
+                      btnImg.color = new Color(0.2f, 0.6f, 0.3f, 1f);
+                      startButton = btnGo.AddComponent<Button>();
+                      var label = MakeText(btnGo.transform, "Começar", 28, Vector2.zero);
+                      label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                      label.rectTransform.offsetMin = new Vector2(-100, -20);
+                      label.rectTransform.offsetMax = new Vector2(100, 20);
+                  }
+          
+                  Text MakeText(Transform parent, string content, int size, Vector2 anchoredPos)
+                  {
+                      var go = new GameObject("Text");
+                      go.transform.SetParent(parent, false);
+                      var rt = go.AddComponent<RectTransform>();
+                      rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                      rt.offsetMin = new Vector2(-400, -60);
+                      rt.offsetMax = new Vector2(400, 60);
+                      rt.anchoredPosition = anchoredPos;
+                      var text = go.AddComponent<Text>();
+                      text.text = content;
+                      text.fontSize = size;
+                      text.alignment = TextAnchor.MiddleCenter;
+                      text.color = Color.white;
+                      text.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+                      return text;
+                  }
+              }
+          }
+          EOF_CALIB
+          mkdir -p "$(dirname 'Assets/CardboardPort/Scripts/CardboardPortBootstrap.cs')"
+          cat > 'Assets/CardboardPort/Scripts/CardboardPortBootstrap.cs' << 'EOF_BOOT'
+          // CardboardPortBootstrap.cs
+          // ============================================================================
+          //  Gilla — Port Cardboard (Android)
+          //  Ponto de entrada do port: cria os dispositivos de mão, pede permissão de
+          //  câmera, ajusta a qualidade para celulares intermediários (Poco) e liga o
+          //  rastreamento + calibração.
+          //
+          //  Coloque este componente (e os demais do port) numa GameObject na cena
+          //  inicial (Loading). Ele NÃO altera nenhum objeto do jogo original.
+          // ============================================================================
+          
+          using System.Collections;
+          using UnityEngine;
+          
+          namespace CardboardPort
+          {
+              public class CardboardPortBootstrap : MonoBehaviour
+              {
+                  // Auto-inicialização: cria o GameObject do port ANTES da cena carregar,
+                  // sem precisar editar nenhuma cena do jogo original.
+                  [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+                  static void AutoInit()
+                  {
+                      if (FindObjectOfType<CardboardPortBootstrap>() != null) return;
+                      var go = new GameObject("CardboardPort");
+                      go.AddComponent<CardboardPortBootstrap>();
+                  }
+          
+                  [Header("Modo de entrada")]
+                  [Tooltip("Se true, usa o rastreamento de mãos (MediaPipe). Se false, usa o driver de toque (teste).")]
+                  public bool useHandTracking = true;
+          
+                  [Header("Qualidade (celulares intermediários)")]
+                  public int targetFrameRate = 60;
+                  public float renderScale = 0.85f;
+          
+                  MediaPipeHandTracker _tracker;
+                  GestureMapper _gestureMapper;
+                  TouchHandDriver _touchDriver;
+                  CalibrationScreen _calibration;
+          
+                  IEnumerator Start()
+                  {
+                      // 1) Dispositivos XR das mãos (o jogo passa a enxergá-los).
+                      CardboardHandDevices.Initialize();
+          
+                      // 2) Qualidade / desempenho.
+                      Application.targetFrameRate = targetFrameRate;
+                      QualitySettings.vSyncCount = 0; // o Cardboard controla o vsync
+                      Debug.Log($"[CardboardPort] targetFrameRate={targetFrameRate}, renderScale={renderScale}");
+          
+                      // 3) Permissão de câmera (Android).
+                      if (!Application.isEditor)
+                      {
+                          var op = Application.RequestUserAuthorization(UserAuthorization.WebCam);
+                          yield return op;
+                          if (op.isValid && op.denied)
+                          {
+                              Debug.LogError("[CardboardPort] Permissão de câmera negada. Sem câmera, o rastreamento de mãos não funciona.");
+                          }
+                      }
+          
+                      // 4) Monta os componentes do port.
+                      _tracker = gameObject.AddComponent<MediaPipeHandTracker>();
+                      _gestureMapper = gameObject.AddComponent<GestureMapper>();
+                      _touchDriver = gameObject.AddComponent<TouchHandDriver>();
+                      _calibration = gameObject.AddComponent<CalibrationScreen>();
+          
+                      // 5) Liga a entrada escolhida.
+                      if (useHandTracking)
+                      {
+                          _touchDriver.enabled_ = false;
+                          _tracker.StartTracking();
+                      }
+                      else
+                      {
+                          _gestureMapper.enabled = false;
+                          _tracker.StopTracking();
+                          _touchDriver.enabled_ = true;
+                      }
+          
+                      Debug.Log("[CardboardPort] Bootstrap pronto. Aguardando calibração...");
+                  }
+              }
+          }
+          EOF_BOOT
+          mkdir -p "$(dirname 'Assets/CardboardPort/Editor/CardboardPortSetup.cs')"
+          cat > 'Assets/CardboardPort/Editor/CardboardPortSetup.cs' << 'EOF_SETUP'
+          // CardboardPortSetup.cs  (EDITOR ONLY)
+          // ============================================================================
+          //  Gilla — Port Cardboard (Android)
+          //  Configura o projeto automaticamente ao abrir no Unity (e no build CI):
+          //
+          //    1) Build target = Android.
+          //    2) XR Plugin Management (Android): usa o Google Cardboard XR Plugin
+          //       como provedor (renderização estéreo + giroscópio), removendo o
+          //       OpenXR/Meta do caminho.
+          //    3) PlayerSettings de Android: API mínima 24, câmera, etc.
+          //
+          //  O Meta XR SDK já foi removido do Packages/manifest.json (não é usado por
+          //  nenhum script/cena do jogo — verificado). Este script só mexe em XR.
+          //
+          //  Roda via [InitializeOnLoad] (abre o projeto) — funciona no build em CI
+          //  (game-ci abre o projeto em batchmode antes de compilar).
+          // ============================================================================
+          
+          #if UNITY_EDITOR
+          using System;
+          using System.Collections.Generic;
+          using System.Linq;
+          using UnityEditor;
+          using UnityEngine;
+          using UnityEngine.XR.Management;
+          
+          namespace CardboardPort.Editor
+          {
+              [InitializeOnLoad]
+              public static class CardboardPortSetup
+              {
+                  static CardboardPortSetup()
+                  {
+                      // Pequeno atraso p/ o Package Manager resolver os pacotes novos
+                      // (Cardboard/MediaPipe) antes de procurarmos o loader Cardboard.
+                      EditorApplication.delayCall += Apply;
+                  }
+          
+                  static void Apply()
+                  {
+                      try
+                      {
+                          // Garante que estamos configurando o Android.
+                          if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+                          {
+                              EditorUserBuildSettings.SwitchActiveBuildTarget(
+                                  BuildTargetGroup.Android, BuildTarget.Android);
+                          }
+          
+                          ConfigureXRProviders();
+                          ConfigureAndroidPlayerSettings();
+                          Debug.Log("[CardboardPort][Setup] Configuração XR/Android aplicada.");
+                      }
+                      catch (Exception e)
+                      {
+                          Debug.LogError($"[CardboardPort][Setup] Falha ao configurar: {e.Message}\n{e.StackTrace}");
+                      }
+                  }
+          
+                  // ------------------------------------------------------------------
+                  // XR Plugin Management: Cardboard como provedor no Android.
+                  // ------------------------------------------------------------------
+                  static void ConfigureXRProviders()
+                  {
+                      var generalSettings = XRGeneralSettings.Instance;
+                      var manager = generalSettings != null ? generalSettings.Manager : null;
+                      if (manager == null)
+                      {
+                          Debug.LogWarning("[CardboardPort][Setup] XRManagerSettings não encontrado; " +
+                                           "verifique Edit > Project Settings > XR Plug-in Management.");
+                          return;
+                      }
+          
+                      // Localiza o loader do Cardboard entre os tipos XRLoader disponíveis
+                      // (sem depender do nome exato da classe do plugin).
+                      Type cardboardLoaderType = FindLoaderType("Cardboard");
+                      if (cardboardLoaderType == null)
+                      {
+                          Debug.LogError("[CardboardPort][Setup] Loader 'Cardboard' não encontrado. " +
+                                         "O pacote com.google.xr.cardboard foi instalado? " +
+                                         "Verifique o Packages/manifest.json.");
+                          return;
+                      }
+          
+                      // Monta a nova lista de loaders: só o Cardboard (remove OpenXR/Meta).
+                      var loaders = new List<XRLoader>();
+                      var cardboardLoader = CreateLoaderAsset(cardboardLoaderType);
+                      if (cardboardLoader != null) loaders.Add(cardboardLoader);
+          
+                      SetManagerLoaders(manager, loaders);
+                      Debug.Log("[CardboardPort][Setup] Provedor XR (Android) = Cardboard. OpenXR removido.");
+                  }
+          
+                  static Type FindLoaderType(string namePart)
+                  {
+                      foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                      {
+                          Type[] types;
+                          try { types = asm.GetTypes(); } catch { continue; }
+                          foreach (var t in types)
+                          {
+                              if (t == null || !typeof(XRLoader).IsAssignableFrom(t) || t.IsAbstract) continue;
+                              if (t.Name.IndexOf(namePart, StringComparison.OrdinalIgnoreCase) >= 0)
+                                  return t;
+                          }
+                      }
+                      return null;
+                  }
+          
+                  static XRLoader CreateLoaderAsset(Type loaderType)
+                  {
+                      // Reusa um asset existente do mesmo tipo, se houver.
+                      string[] guids = AssetDatabase.FindAssets($"t:{loaderType.FullName}");
+                      if (guids.Length > 0)
+                      {
+                          string path = AssetDatabase.GUIDToAssetPath(guids[0]);
+                          var existing = AssetDatabase.LoadAssetAtPath<XRLoader>(path);
+                          if (existing != null) return existing;
+                      }
+                      // Senão, cria um novo asset de loader.
+                      var loader = (XRLoader)ScriptableObject.CreateInstance(loaderType);
+                      string dir = "Assets/XR/Settings";
+                      if (!AssetDatabase.IsValidFolder(dir)) AssetDatabase.CreateFolder("Assets/XR", "Settings");
+                      string path = AssetDatabase.GenerateUniqueAssetPath(dir + "/CardboardLoader.asset");
+                      AssetDatabase.CreateAsset(loader, path);
+                      AssetDatabase.SaveAssets();
+                      return loader;
+                  }
+          
+                  static void SetManagerLoaders(XRManagerSettings manager, List<XRLoader> loaders)
+                  {
+                      // O XRManagerSettings guarda os loaders num campo serializado.
+                      // Ajustamos via SerializedObject (API pública e estável).
+                      var so = new SerializedObject(manager);
+                      var prop = so.FindProperty("m_Loaders");
+                      if (prop == null || !prop.isValid)
+                      {
+                          Debug.LogError("[CardboardPort][Setup] Campo 'm_Loaders' não encontrado no XRManagerSettings.");
+                          return;
+                      }
+                      prop.arraySize = loaders.Count;
+                      for (int i = 0; i < loaders.Count; i++)
+                      {
+                          var el = prop.GetArrayElementAtIndex(i);
+                          el.objectReferenceValue = loaders[i];
+                      }
+                      so.ApplyModifiedProperties();
+                      manager.InitializeLoader();
+                  }
+          
+                  // ------------------------------------------------------------------
+                  // PlayerSettings (Android)
+                  // ------------------------------------------------------------------
+                  static void ConfigureAndroidPlayerSettings()
+                  {
+                      PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
+                      PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
+                      PlayerSettings.Android.useCustomKeystore = false; // debug keystore (uso pessoal)
+                      // Só ARM64 (Poco/modernos): APK menor e build mais rápido.
+                      PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+                      Debug.Log("[CardboardPort][Setup] Android: minSdk=24, target=auto, arch=ARM64.");
+                  }
+              }
+          }
+          #endif
+          EOF_SETUP
+          mkdir -p "$(dirname 'Assets/CardboardPort/Plugins/Android/AndroidManifest.xml')"
+          cat > 'Assets/CardboardPort/Plugins/Android/AndroidManifest.xml' << 'EOF_MANIFEST'
+          <?xml version="1.0" encoding="utf-8"?>
+          <!-- Manifest customizado do port Cardboard.
+               O Unity faz MERGE deste arquivo com o AndroidManifest gerado.
+               Adiciona a permissão de câmera (necessária p/ o rastreamento de mãos
+               pela câmera traseira). Não remove nem altera nada do manifesto original. -->
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                    package="com.gilla.cardboard">
+          
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
+              <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
+              <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+          
+          </manifest>
+          EOF_MANIFEST
+          cp Packages/manifest.json Packages/manifest.json.bak || true
+
+      - name: Substituir Packages/manifest.json (port)
+        run: |
+          cat > Packages/manifest.json << 'EOF_PORTMANIFEST'
+          {
+            "dependencies": {
+              "com.unity.modules.ai": "1.0.0",
+              "com.unity.modules.androidjni": "1.0.0",
+              "com.unity.modules.animation": "1.0.0",
+              "com.unity.modules.assetbundle": "1.0.0",
+              "com.unity.modules.audio": "1.0.0",
+              "com.unity.modules.cloth": "1.0.0",
+              "com.unity.modules.director": "1.0.0",
+              "com.unity.modules.imageconversion": "1.0.0",
+              "com.unity.modules.imgui": "1.0.0",
+              "com.unity.modules.jsonserialize": "1.0.0",
+              "com.unity.modules.particlesystem": "1.0.0",
+              "com.unity.modules.physics": "1.0.0",
+              "com.unity.modules.physics2d": "1.0.0",
+              "com.unity.modules.screencapture": "1.0.0",
+              "com.unity.modules.terrain": "1.0.0",
+              "com.unity.modules.terrainphysics": "1.0.0",
+              "com.unity.modules.tilemap": "1.0.0",
+              "com.unity.modules.ui": "1.0.0",
+              "com.unity.modules.uielements": "1.0.0",
+              "com.unity.modules.umbra": "1.0.0",
+              "com.unity.modules.unityanalytics": "1.0.0",
+              "com.unity.modules.unitywebrequest": "1.0.0",
+              "com.unity.modules.unitywebrequestassetbundle": "1.0.0",
+              "com.unity.modules.unitywebrequestaudio": "1.0.0",
+              "com.unity.modules.unitywebrequesttexture": "1.0.0",
+              "com.unity.modules.unitywebrequestwww": "1.0.0",
+              "com.unity.modules.vehicles": "1.0.0",
+              "com.unity.modules.video": "1.0.0",
+              "com.unity.modules.vr": "1.0.0",
+              "com.unity.modules.wind": "1.0.0",
+              "com.unity.modules.xr": "1.0.0",
+              "com.unity.render-pipelines.universal": "17.3.0",
+              "com.unity.ugui": "2.0.0",
+              "com.unity.inputsystem": "1.20.1",
+              "com.unity.xr.management": "4.5.1",
+              "com.unity.xr.openxr": "1.15.1",
+              "com.unity.ai.navigation": "2.0.16",
+              "com.unity.probuilder": "6.0.9",
+              "com.unity.nuget.newtonsoft-json": "3.2.1",
+              "com.unity.modules.accessibility": "1.0.0",
+              "com.unity.modules.adaptiveperformance": "1.0.0",
+              "com.unity.modules.hierarchycore": "1.0.0",
+              "com.google.xr.cardboard": "https://github.com/googlevr/cardboard-xr-plugin.git#v1.36.0",
+              "com.github.homuler.mediapipe": "https://github.com/homuler/MediaPipeUnityPlugin.git?path=/Packages/com.github.homuler.mediapipe#v0.16.3"
+            },
+            "scopedRegistries": [
+              {
+                "name": "OpenUPM",
+                "url": "https://package.openupm.com",
+                "scopes": [
+                  "com.github.homuler"
+                ]
+              }
+            ]
+          }
+          EOF_PORTMANIFEST
+
+      - name: Baixar modelo MediaPipe (hand_landmarker.task)
+        run: |
+          mkdir -p Assets/StreamingAssets
+          curl -L --fail -o Assets/StreamingAssets/hand_landmarker.task \
+            https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+          ls -lh Assets/StreamingAssets/hand_landmarker.task
+
+      - name: Garantir libstdc++_shared.so (Android)
+        run: |
+          set -e
+          NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            NDK=$(ls -d /usr/local/lib/android/sdk/ndk/*/ 2>/dev/null | head -1 || true)
+          fi
+          echo "NDK: $NDK"
+          if [ -n "$NDK" ] && [ -d "$NDK/sources/cxx-stl/gnu-libstdc++/libs" ]; then
+            for abi in arm64-v8a armeabi-v7a; do
+              SRC="$NDK/sources/cxx-stl/gnu-libstdc++/libs/$abi/libstdc++_shared.so"
+              if [ -f "$SRC" ]; then
+                mkdir -p "Assets/Plugins/Android/libs/$abi"
+                cp "$SRC" "Assets/Plugins/Android/libs/$abi/libstdc++_shared.so"
+                echo "libstdc++_shared.so ($abi) OK"
+              fi
+            done
+          else
+            echo "AVISO: libstdc++_shared.so não encontrado no NDK do runner."
+            echo "Se o app fechar na inicialização, adicione o arquivo manualmente."
+          fi
+
+      - name: Compilar APK (Unity 6000.3.27f1)
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          unityVersion: 6000.3.27f1
+          containerRegistryImageVersion: "4"
+          buildName: GillaCardboard
+          buildsPath: build
+
+      - name: Publicar APK como artefato
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GillaCardboard-APK
+          path: build/
+          if-no-files-found: warn
+
