@@ -42,16 +42,6 @@
     "com.unity.modules.accessibility": "1.0.0",
     "com.unity.modules.adaptiveperformance": "1.0.0",
     "com.unity.modules.hierarchycore": "1.0.0",
-    "com.google.xr.cardboard": "https://github.com/googlevr/cardboard-xr-plugin.git#v1.36.0",
-    "com.github.homuler.mediapipe": "https://github.com/homuler/MediaPipeUnityPlugin.git?path=/Packages/com.github.homuler.mediapipe#v0.16.3"
-  },
-  "scopedRegistries": [
-    {
-      "name": "OpenUPM",
-      "url": "https://package.openupm.com",
-      "scopes": [
-        "com.github.homuler"
-      ]
-    }
-  ]
+    "com.google.xr.cardboard": "https://github.com/googlevr/cardboard-xr-plugin.git#v1.36.0"
+  }
 }

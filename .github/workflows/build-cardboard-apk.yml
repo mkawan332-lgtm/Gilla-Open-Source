@@ -1166,20 +1166,22 @@ jobs:
               "com.unity.modules.accessibility": "1.0.0",
               "com.unity.modules.adaptiveperformance": "1.0.0",
               "com.unity.modules.hierarchycore": "1.0.0",
-              "com.google.xr.cardboard": "https://github.com/googlevr/cardboard-xr-plugin.git#v1.36.0",
-              "com.github.homuler.mediapipe": "https://github.com/homuler/MediaPipeUnityPlugin.git?path=/Packages/com.github.homuler.mediapipe#v0.16.3"
-            },
-            "scopedRegistries": [
-              {
-                "name": "OpenUPM",
-                "url": "https://package.openupm.com",
-                "scopes": [
-                  "com.github.homuler"
-                ]
-              }
-            ]
+              "com.google.xr.cardboard": "https://github.com/googlevr/cardboard-xr-plugin.git#v1.36.0"
+            }
           }
           EOF_PORTMANIFEST
+
+      - name: Instalar MediaPipe (tarball oficial, com DLLs)
+        run: |
+          set -e
+          mkdir -p Packages/com.github.homuler.mediapipe
+          curl -L --fail --retry 3 -o /tmp/mediapipe.tgz \
+            https://github.com/homuler/MediaPipeUnityPlugin/releases/download/v0.16.3/com.github.homuler.mediapipe-0.16.3.tgz
+          tar -xzf /tmp/mediapipe.tgz -C Packages/com.github.homuler.mediapipe --strip-components=1
+          test -f Packages/com.github.homuler.mediapipe/package.json
+          test -f Packages/com.github.homuler.mediapipe/Runtime/Plugins/Protobuf/Google.Protobuf.dll
+          rm -f Packages/packages-lock.json
+          echo 'MediaPipe embutido instalado (com Google.Protobuf.dll)'
 
       - name: Baixar modelo MediaPipe (hand_landmarker.task)
         run: |
