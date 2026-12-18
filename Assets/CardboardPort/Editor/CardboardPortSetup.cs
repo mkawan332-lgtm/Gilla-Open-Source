@@ -166,12 +166,15 @@ namespace CardboardPort.Editor
         // ------------------------------------------------------------------
         static void ConfigureAndroidPlayerSettings()
         {
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
+            // minSdk: o projeto já usa 29 (ProjectSettings) e o SDK Cardboard
+            // exige >= 26 — NÃO baixar para 24 (o manifest merger do Gradle
+            // falha: "minSdkVersion cannot be smaller than 26 declared in
+            // library [:GfxPluginCardboard:]").
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.Android.useCustomKeystore = false; // debug keystore (uso pessoal)
             // Só ARM64 (Poco/modernos): APK menor e build mais rápido.
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-            Debug.Log("[CardboardPort][Setup] Android: minSdk=24, target=auto, arch=ARM64.");
+            Debug.Log("[CardboardPort][Setup] Android: minSdk=projeto(29), target=auto, arch=ARM64.");
         }
     }
 }

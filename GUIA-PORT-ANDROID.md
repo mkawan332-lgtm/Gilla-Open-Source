@@ -9,187 +9,150 @@ portado** e o **passo a passo para instalar no seu celular Poco** — sem precis
 
 O jogo original **Gilla** foi feito para **Meta Quest** (VR com controladores).
 Este port mantém **todo o jogo original** — assets, modelos, texturas, sons, cenas,
-mapas, lógica, mecânicas e física — e troca **apenas** três coisas:
+mapas, lógica, mecânicas e física — e troca **apenas** o necessário para Android:
 
 | # | O que foi trocado | Como |
 |---|---|---|
-| 1 | **Dependências da Meta Quest** (OpenXR da Quest, perfis de controller Oculus) | Substituído pelo **Google Cardboard XR** (renderização VR em tela dividida com correção das lentes) |
-| 2 | **Controladores VR** | Substituídos por **mãos rastreadas pela câmera traseira** (MediaPipe, 21 pontos por mão) |
-| 3 | **Cabeça (headset)** | Substituída pelo **giroscópio/acelerômetro** do celular (olhos esquerdo/direito em tela dividida) |
-
-> **Regra do port:** nenhum script original do jogo foi reescrito ou modificado.
-> Verificado por `git status`: apenas **1 arquivo alterado** (o `manifest.json` de
-> dependências) e **pastas novas** (`Assets/CardboardPort`, `.github`, `StreamingAssets`).
-> Os **282 scripts** em `Assets/Scripts` continuam exatamente como no original.
+| 1 | **Dependências da Meta Quest** (provider OpenXR da Quest) | Substituído pelo **Google Cardboard XR** (renderização VR em tela dividida com correção das lentes + giroscópio do celular para a cabeça) |
+| 2 | **Controladores VR** | Substituídos por **mãos rastreadas pela câmera traseira** (MediaPipe Hands, 21 pontos por mão) |
+| 3 | **Leitura de entrada** (~36 scripts originais chamavam `InputDevices.GetDeviceAtXRNode`) | As chamadas passaram a responder pelo **shim `PortInput`** do port — a *lógica* de cada script original não foi alterada, só a *fonte* dos dados de entrada (ver seção 4) |
 
 ---
 
 ## 2. O que foi mantido IDÊNTICO ao original
 
-- ✅ **282 scripts** de gameplay (`Assets/Scripts`) — zero alterações
-- ✅ **Cenas** `Loading.unity` e `Main.unity` — zero alterações
-- ✅ **Assets** (modelos, texturas, sons, materiais, animações) — zero alterações
-- ✅ **Física e mecânicas** (locomoção estilo Gorilla Tag, pegada/arremesso, painéis, loja, monstros)
-- ✅ **Multiplayer Photon** (código intacto — ver item 4: offline)
-- ✅ **Configurações do projeto** (gráficos URP, qualidade, Input System)
+- ✅ **Cenas** (`Loading.unity`, `Main.unity`) — zero alterações
+- ✅ **Assets** (modelos, texturas, sons, materiais, animações, mapas) — zero alterações
+- ✅ **Lógica de gameplay e física** — os 282 scripts originais continuam com a
+  mesma lógica; nos 36 que liam entrada XR, apenas a *chamada de leitura* foi
+  redirecionada ao shim (nenhuma condição, animação, dano ou regra mudou)
+- ✅ **Multiplayer Photon / PlayFab** — código intacto (roda em modo offline
+  por decisão do port; chaves vazias)
+- ✅ **Configurações do projeto** (URP, qualidade, Input System)
 
-## 3. O que foi ADICIONADO (arquivos novos)
+---
+
+## 3. O que foi ADICIONADO (arquivos novos do port)
 
 Tudo em `Assets/CardboardPort/`:
 
 | Arquivo | Função |
 |---|---|
-| `Scripts/CardboardHandDevice.cs` | Cria 2 "dispositivos XR" (mão esquerda/direita) que **expõem exatamente os mesmos canais** que os controllers da Quest (trigger, grip, botões, pose). É isso que faz o jogo original ler as mãos sem nenhuma mudança. |
-| `Scripts/MediaPipeHandTracker.cs` | Abre a **câmera traseira em baixa resolução** (thread separada) e roda o **MediaPipe Hand Landmarker** (21 pontos por mão). |
-| `Scripts/GestureMapper.cs` | Converte os 21 pontos em gestos: **pinça = pegar**, **indicador = apontar/gatilho**, **mão aberta = soltar**, **punho = agarrar**; posição da mão = posição do controller. Suaviza o movimento e trata **perda de rastreamento** (mantém a última posição com decaimento). |
-| `Scripts/CardboardPortBootstrap.cs` | Inicializa tudo automaticamente (sem editar cenas): permissões, qualidade gráfica, rastreamento e calibração. |
-| `Scripts/CalibrationScreen.cs` | **Tela de aviso/calibração** no início: mostre as duas mãos para a câmera até elas ficarem verdes. |
-| `Scripts/TouchHandDriver.cs` | Modo de teste por toque (fallback caso a câmera não funcione). |
-| `Editor/CardboardPortSetup.cs` | Troca automaticamente o provedor XR Android de OpenXR (Quest) para **Cardboard** e ajusta o PlayerSettings (SDK 24+, iluminação, etc.). |
-| `Plugins/Android/AndroidManifest.xml` | Adiciona **permissão de câmera** + sensores (giroscópio/acelerômetro). |
-| `.github/workflows/build-cardboard-apk.yml` | **Build automático na nuvem** (GitHub Actions) — compila o APK com Unity 6000.3.27f1 sem precisar de PC. |
-| `Assets/StreamingAssets/NOTA-...txt` | Explica de onde baixar o modelo `hand_landmarker.task` (baixado automaticamente no build). |
+| `Scripts/PortInput.cs` | **Shim de entrada**: `PortInputDevice`/`PortInputDevices` com a mesma API do `InputDevices` legado. Cabeça repassa ao Cardboard (funciona nativo); mãos são servidas pelo estado do port |
+| `Scripts/MediaPipeHandTracker.cs` | Câmera traseira (640×480@30) → MediaPipe HandLandmarker (LIVE_STREAM, CPU, thread do plugin) → 21 pontos por mão, com rotação de imagem e correção de lado (esq/dir) |
+| `Scripts/GestureMapper.cs` | Pontos → pose no espaço do rig (composta com a cabeça) + gestos → botões; suavização e tratamento de perda de rastreamento |
+| `Scripts/TouchHandDriver.cs` | Modo alternativo de teste por toque (desligado no modo câmera) |
+| `Scripts/CalibrationScreen.cs` | Tela de calibração/aviso inicial |
+| `Scripts/CardboardPortBootstrap.cs` | Auto-inicialização: permissão de câmera, 60 FPS, liga rastreamento + calibração |
+| `Editor/CardboardPortSetup.cs` | No build: garante provider XR = Cardboard e ARM64 (minSdk fica 29 do projeto — Cardboard exige ≥ 26) |
+| `Plugins/Android/AndroidManifest.xml` | Permissão de câmera + config Android |
+| `.github/workflows/build-cardboard-apk.yml` | Build automático do APK no GitHub Actions |
 
-### 4. `Packages/manifest.json` (único arquivo original alterado)
-
-**Adicionado** (nada foi removido):
-- `com.google.xr.cardboard` — Google Cardboard XR (via git URL)
-- `com.github.homuler.mediapipe` 0.16.3 — MediaPipe para Unity
-
-**Mantido:** URP 17.3.0, Input System 1.20.1, XR Management 4.5.1, etc.
-(O pacote OpenXR da Quest permanece instalado mas fica **inativo** — o provedor
-XR do Android passa a ser o Cardboard.)
+Também novos no projeto:
+- `Assets/MonoBehaviour/CardboardLoader.asset` + `m_Loaders` do Android apontando
+  para ele (provider XR = **Cardboard**, OpenXR removido da lista)
+- `Packages/com.github.homuler.mediapipe/` embutido no CI (tarball oficial v0.16.3,
+  com DLLs) + modelo `hand_landmarker.task` em `StreamingAssets`
 
 ---
 
-## 5. ⚠️ O que NÃO pôde ser portado (e o que foi feito)
+## 4. O que foi MODIFICADO nos arquivos originais (lista exata)
 
-| Função original | Problema | O que o port faz |
-|---|---|---|
-| **Online multiplayer** (Photon Fusion/Voice) | Os IDs das chaves estão **vazios** no repositório (o autor não os incluiu) e você escolheu **modo offline** | O jogo roda **100% offline**. O código multiplayer continua no projeto — se um dia você obtiver chaves próprias do Photon, basta preencher em `Assets/Resources/PhotonAppSettings.asset` |
-| **PlayFab** (contas/salvamento na nuvem) | TitleId vazio no repositório | Modo offline; salvamento local continua funcionando |
-| **Conta Oculus / Meta** | Exige headset Meta e login da Meta | Removido do fluxo (arquivos de configuração ficam inertes) |
-| **Profundidade real das mãos (3D)** | Câmera do celular entrega 2D + profundidade aproximada | Locomoção "empurrão Gorilla Tag" funciona com **profundidade estimada** (aproximação do tamanho da mão na tela). Você aceitou essa aproximação — pode ser calibrada na tela inicial |
-| **Controladores físicos (gatilhos, sticks)** | Não existem em celular | Substituídos por gestos (pinça/indicador/mão aberta) + botões virtuais de toque |
-| **Resolução/rastreamento em 90Hz+** | Câmera frontal/traseira de celular roda a 30fps típico | Rastreamento em **baixa resolução (320x240) em thread separada**, com suavização — jogo roda a 30–60 FPS |
+### 4.1 `Packages/manifest.json`
+Dependências: Google Cardboard (git v1.36.0), MediaPipe removido do git (embutido
+no CI), Meta XR Platform mantido só para os scripts `GillaMeta`/`GillaPurchases`
+compilarem (offline).
 
----
-
-## 6. 📱 Passo a passo para instalar no seu Poco (sem PC)
-
-Você vai usar **duas coisas no celular**: o **GitHub** (para rodar a compilação
-na nuvem) e o **Navegador** (para baixar o APK).
-
-### Passo 1 — Criar uma conta GitHub (grátis)
-1. Acesse <https://github.com/signup> e crie uma conta (se já tiver, pule).
-
-### Passo 2 — Copiar (fork) o projeto para sua conta
-1. Abra a página do projeto: <https://github.com/abdrrahmaneabou-oss/Gilla-Open-Source>
-2. Toque em **⭐ Star** (opcional) e depois em **Fork** → *Create fork*.
-   Isso cria uma cópia SEU projeto (ex.: `seu-usuario/Gilla-Open-Source`).
-
-### Passo 3 — Adicionar os arquivos do port ao seu fork
-Os arquivos do port estão nesta pasta que você recebeu (`gilla-cardboard-port`).
-Você precisa adicionar **2 itens** ao seu fork pelo navegador do celular:
-
-1. Na sua cópia do projeto, toque em **Add file → Upload files**
-2. Envie o arquivo `.github/workflows/build-cardboard-apk.yml`
-   (o `.github` é uma pasta oculta — no celular, use um gerenciador de arquivos
-   que mostre arquivos ocultos, ou o app *GitHub* que você vai instalar)
-3. Repita enviando a pasta `Assets/CardboardPort/` (todos os arquivos .cs e o AndroidManifest)
-4. Repita com `Assets/StreamingAssets/NOTA-hand_landmarker.task.txt`
-5. **Importante:** substitua o `Packages/manifest.json` pelo da pasta do port
-   (botão *Commit changes* → selecione "Create a new branch")
-
-> 💡 **Jeito mais fácil:** instale o app **GitHub** no celular, abra seu fork,
-> toque em **+ → Add file → Upload files** e envie os arquivos.
-
-### Passo 4 — Rodar a compilação (build) na nuvem
-1. No seu fork, vá na aba **Actions**
-2. Se aparecer *"In order to enable workflows, go to Actions tab"* → toque em
-   **I understand my workflows, go ahead and enable them**
-3. No menu lateral, escolha **Build Gilla Cardboard APK**
-4. Toque em **Run workflow → Run workflow**
-5. **Aguarde ~20–40 min** (a primeira vez baixa o Unity e os pacotes)
-
-> ℹ️ **Sobre a licença do Unity:** o build usa o *game-ci/unity-builder*, que exige
-> uma licença gratuita do Unity (Personal). Na primeira execução o GitHub pode pedir
-> configurar um segredo `UNITY_LICENSE` — o guia oficial mostra como gerar o arquivo
-> de licença gratuito em <https://game.ci/docs/github/activation>. É um procedimento
-> único de ~5 minutos feito pelo celular.
-
-### Passo 5 — Baixar o APK
-1. Ao terminar (verde ✅), clique no job → no rodapé **Artifacts** → baixe
-   **GillaCardboard-APK**
-2. O arquivo é um `.zip` — abra e extraia o `GillaCardboard.apk`
-
-### Passo 6 — Instalar no Poco
-1. No celular, **Configurações → Privacidade → Instalar apps desconhecidos**
-   → permita para o *Navegador*/*Arquivos*
-2. Abra o `GillaCardboard.apk` → **Instalar**
-3. Primeira execução: conceda a **permissão de câmera** (obrigatória para as mãos)
-
-### Passo 7 — Calibração inicial
-1. Coloque o celular no suporte Cardboard (ou segure na frente do rosto)
-2. Na tela de calibração, **mostre as duas mãos** para a câmera traseira
-3. Quando as duas caixas ficarem **verdes** → calibração concluída → toque em *Jogar*
-
----
-
-## 7. 🕹️ Controles no port
-
-| Gesto (câmera traseira) | Ação no jogo |
-|---|---|
-| **Pinça** (indicador + polegar) | Pegar / agarrar objeto |
-| **Indicador esticado** | Apontar / gatilho (disparar) |
-| **Mão aberta** | Soltar objeto |
-| **Punho fechado** | Agarrar firme |
-| **Posição da mão** | Posição do controller (locomoção: empurrar o ar) |
-| **Aproximar/afastar a mão** | "Profundidade" do empurrão (locomoção) |
-| Toque na tela (modo fallback) | Botões virtuais, se a câmera falhar |
-
-**Cabeça:** giroscópio do celular (olhos esquerdo/direito com correção de lentes Cardboard).
-**FOV:** ajustável nas configurações do Cardboard.
-
----
-
-## 8. Requisitos e desempenho
-
-- **Android 7.0+ (SDK 24)** — cobre qualquer Poco moderno
-- **Câmera traseira** (permissão pedida no 1º uso)
-- **Giroscópio** (todo Poco tem)
-- Meta alvo: **30–60 FPS** em Poco médio (o build reduz qualidade gráfica
-  automaticamente via `CardboardPortBootstrap`)
-
----
-
-## 9. Solução de problemas
-
-| Problema | Solução |
-|---|---|
-| App fecha ao abrir | Falta o `libstdc++_shared.so` — o workflow tenta incluí-lo; veja o log do Actions |
-| Mãos não aparecem | Verifique permissão de câmera e boa iluminação; rode a calibração de novo |
-| Mãos "tremem" | Aumente a distância para a câmera (40–70 cm); a suavização ajuda, mas câmera ruim limita |
-| Mão trocada (esq/dir) | Calibre novamente na tela inicial |
-| Build falha no Actions | Veja o log: se for licença Unity, siga <https://game.ci/docs/github/activation> |
-| Botões não respondem | Use o gesto de **pinça** bem de frente para a câmera |
-
----
-
-## 10. Estrutura do que foi entregue
+### 4.2 36 scripts de `Assets/Scripts` — APENAS redirecionamento de entrada
+Cada ponto que lia `InputDevices.GetDeviceAtXRNode(...)` / `InputDevice` agora
+aponta para `CardboardPort.PortInputDevices` / `CardboardPort.PortInputDevice`.
+A superfície usada (`isValid`, `TryGetFeatureValue` de isTracked/trigger/grip/
+botões/pose, `SendHapticImpulse`, `GetDevicesWithCharacteristics`) é idêntica.
+Nenhuma outra linha foi tocada:
 
 ```
-gilla/                          ← repositório completo (original + port)
-├── .github/workflows/build-cardboard-apk.yml   ← build na nuvem
-├── Assets/CardboardPort/       ← TODO o port (novo)
-│   ├── Scripts/ (7 arquivos)
-│   ├── Editor/  (setup automático)
-│   └── Plugins/Android/AndroidManifest.xml
-├── Assets/StreamingAssets/NOTA-hand_landmarker.task.txt
-├── Assets/Scripts/             ← ORIGINAL, intocado (282 arquivos)
-├── Assets/Scenes/              ← ORIGINAL, intocado
-└── Packages/manifest.json      ← único alterado (+2 dependências)
+CosmeticTerminal.cs          DesktopTestRig.cs        DismemberGroup.cs
+GillaBearTrap.cs             GillaBlast.cs            GillaDoorButton.cs
+GillaDynamite.cs             GillaGlass.cs            GillaHands.cs
+GillaHands.part2.cs          GillaHeadlamp.cs         GillaKeycardReader.cs
+GillaModeButton.cs           GillaMusicPanel.cs       GillaPickaxe.part3.cs
+GillaPickaxe.part4.cs        GillaPickaxe.part5.cs    GillaSticks.cs
+GillaToys.cs                 HandFeedback.cs          HandPoser.cs
+KillCam.part2.cs             ModMenu.part4.cs         ModMenu.part5.cs
+MonsterAnimEvents.cs         MonsterPlayer.cs         MonsterPlayer.part2.cs
+MonsterPlayer.part3.cs       MonsterPlayer.part5.cs   MonsterPlayer.part6.cs
+PressKey.cs                  ScrollDrum.cs            ShopStand.cs
+SoulScythe.cs                TrackedPose.cs           TryOnTube.cs
 ```
 
-*Port feito sem recriar o jogo: mesma lógica, mesmos assets, mesmas mecânicas —
-apenas entrada, câmera/renderização VR e dependências da Quest trocadas.*
+Exemplo (TrackedPose — quem move a cabeça e as mãos no rig):
+antes `InputDevices.GetDeviceAtXRNode(node)`, agora
+`CardboardPort.PortInputDevices.GetDeviceAtXRNode(node)` — mesma lógica,
+mesmos valores (cabeça real via Cardboard; mãos via MediaPipe).
+
+---
+
+## 5. O que NÃO pôde ser portado (e o que foi feito)
+
+| Item original | Situação |
+|---|---|
+| **Vibração (haptics) dos controladores** | ❌ Celular não tem motor por canal XR — `SendHapticImpulse` vira no-op (não quebra nada; só não vibra) |
+| **Thumbstick / Snap-turn** | ⚠️ Sem controlador físico. O giro é feito virando a cabeça (celular). Locomoção = braços (estilo Gorilla Tag), como você escolheu |
+| **Profundidade real das mãos** | ⚠️ A câmera é 2D: a distância é **estimada** (aceito no escopo). Pinça/posição funcionam, mas sem centímetros exatos |
+| **Multiplayer online / loja real** | ⚠️ Mantidos no código, mas **offline** (chaves vazias — decisão sua) |
+| **Serviços Meta (conta Oculus)** | ⚠️ Código mantido só para compilar; não é usado no celular |
+
+---
+
+## 6. Gestos (mapeamento pedido)
+
+| Gesto | Ação no jogo |
+|---|---|
+| ✊ **Pinça** (polegar + indicador) | **Grip = pegar/agarrar** (e gatilho, para interações que usam trigger) |
+| ☝️ **Indicador apontado** (demais fechados) | **Trigger = gatilho / usar / atacar** |
+| 🤚 **Mão aberta** | **Soltar** (grip/trigger = 0) |
+| ✊ **Punho fechado** | Grip também (pegada alternativa) |
+| 🤏 Pinça com médio / anelar | Botão primário / secundário |
+| **Posição da mão na tela** | Posição do "controller" no mundo (acompanha o giro da cabeça) |
+
+---
+
+## 7. Instalar no seu celular Poco (sem PC)
+
+1. Baixe o arquivo **`GillaCardboard.apk`** do Google Drive (link que foi enviado).
+2. No celular, abra o arquivo baixado. O Android vai pedir **"permitir instalar
+   de fontes desconhecidas"** para o navegador/Drive — permita.
+3. Instale. (Tamanho ≈ 443 MB — é o jogo inteiro com os assets.)
+4. Na primeira abertura:
+   - **Permita o acesso à câmera** (obrigatório — é ela que vê suas mãos);
+   - Coloque o celular no suporte Cardboard/visor;
+   - Espere a tela de calibração, olhe à frente com as mãos visíveis e confirme.
+5. Para jogar: mãos à vista da câmera traseira, a ~30–60 cm do rosto/visor.
+
+---
+
+## 8. Limitações conhecidas e ajustes finos
+
+- **Mãos trocadas / imagem rotacionada:** os parâmetros `swapHandedness` e
+  `rotateImage` em `MediaPipeHandTracker` corrigem isso (já vêm nos valores
+  corretos para câmera traseira em retrato).
+- **Alcance/altura das mãos:** ajustar `reachX`, `reachY`, `baseForward`,
+  `zScale` em `GestureMapper`.
+- **Suavização:** campo `smoothing` (maior = mais suave; menor = mais rápido).
+- **Perda de rastreamento:** a mão "estaciona" no peito após ~1,5 s sem
+  detecção (regra original do jogo) e volta quando a câmera vê a mão.
+- **Desempenho:** alvo 60 FPS, escala de render 0.85 (Poco médio). Se travar,
+  baixe `renderScale`/`targetFrameRate` no `CardboardPortBootstrap`.
+
+---
+
+## 9. Como o APK é gerado (para futuras atualizações)
+
+Build automático no GitHub Actions do repositório
+`mkawan332-lgtm/Gilla-Open-Source` → workflow **Build Gilla Cardboard APK** →
+artefato **`GillaCardboard-APK`**. Quem mexe no GitHub/CI sou eu (o assistente);
+você só recebe o `.apk` pronto para baixar e instalar.
+
+Etapas do CI: checkout → aplica arquivos do port → manifest → instala MediaPipe
+(tarball oficial com DLLs) → baixa o modelo → libstdc++ → compila com
+Unity 6000.3.27f1 (IL2CPP, ARM64, minSdk 29 — exigência do SDK Cardboard ≥ 26) → publica o APK.
