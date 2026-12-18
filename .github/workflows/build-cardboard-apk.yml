@@ -1166,8 +1166,18 @@ jobs:
               "com.unity.modules.accessibility": "1.0.0",
               "com.unity.modules.adaptiveperformance": "1.0.0",
               "com.unity.modules.hierarchycore": "1.0.0",
-              "com.google.xr.cardboard": "https://github.com/googlevr/cardboard-xr-plugin.git#v1.36.0"
-            }
+              "com.google.xr.cardboard": "https://github.com/googlevr/cardboard-xr-plugin.git#v1.36.0",
+              "com.meta.xr.sdk.platform": "209.0.0"
+            },
+            "scopedRegistries": [
+              {
+                "name": "Meta XR",
+                "url": "https://npm.developer.oculus.com",
+                "scopes": [
+                  "com.meta.xr"
+                ]
+              }
+            ]
           }
           EOF_PORTMANIFEST
 
