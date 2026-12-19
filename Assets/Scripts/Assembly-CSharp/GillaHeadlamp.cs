@@ -149,9 +149,16 @@ public class GillaHeadlamp : MonoBehaviour
 			}
 			Keyboard keyboard = Keyboard.current;
 			result = false;
-			if (!XRSettings.isDeviceActive && keyboard != null)
+			if (!XRSettings.isDeviceActive)
 			{
-				result = keyboard.lKey.isPressed;
+				if (keyboard != null)
+				{
+					result = keyboard.lKey.isPressed;
+				}
+				if (!result)
+				{
+					result = TouchControls.LightHeld;
+				}
 			}
 		}
 		return result;

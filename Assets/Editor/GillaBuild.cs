@@ -1,5 +1,5 @@
-// Editor-only: builds the Quest APK (not part of the game).
-// Menu: Gilla > Build Quest APK. Or from the command line: -executeMethod GillaBuild.Apk
+// Editor-only: builds the Android APK (not part of the game) - flat screen, no VR.
+// Menu: Gilla > Build Android APK. Or from the command line: -executeMethod GillaBuild.Apk
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -9,9 +9,9 @@ using UnityEngine;
 
 public static class GillaBuild
 {
-    public const string Output = "D:/GillaUnity/Build/GillaRedux.apk";
+    public const string Output = "Build/GillaRedux.apk"; // relative to the project folder
 
-    [MenuItem("Gilla/Build Quest APK")]
+    [MenuItem("Gilla/Build Android APK")]
     public static void Apk()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Output));
@@ -22,11 +22,12 @@ public static class GillaBuild
         }
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-        PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel29;
+        PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
+        // Graphics API padrao (Vulkan + OpenGL ES): o Vulkan exclusivo era exigencia do OpenXR no Quest.
+        PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, true);
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.gillaredux.stripes");
         PlayerSettings.productName = "Gilla Redux";
         EditorUserBuildSettings.buildAppBundle = false;
-        GillaXRSetup.Android();
         GillaLightmapSetup.Apply();
 
         var options = new BuildPlayerOptions

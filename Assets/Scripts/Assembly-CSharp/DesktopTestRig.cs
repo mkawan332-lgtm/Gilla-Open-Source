@@ -46,7 +46,7 @@ public class DesktopTestRig : MonoBehaviour
 
     private void Start()
     {
-        if (!OnPc)
+        if (!OnPc && !Application.isMobileDevice)
         {
             enabled = false;
             return;
@@ -76,7 +76,7 @@ public class DesktopTestRig : MonoBehaviour
             body.constraints = RigidbodyConstraints.FreezeRotation;
             body.interpolation = RigidbodyInterpolation.Interpolate;
         }
-        Debug.Log("[DesktopTestRig] no headset detected - desktop controls on (WASD move, Space jump, Shift run, right mouse or arrow keys look, Left Ctrl mouse lock, Q/E reach).");
+        Debug.Log("[DesktopTestRig] no headset detected - flat controls on (WASD/arrow keys, Space jump, Shift run, mouse look on PC; on Android: joystick, drag to look, JUMP/GRAB/LIGHT buttons, tap to click).");
     }
 
     private static bool Key(Key key, KeyCode legacy)
@@ -155,13 +155,13 @@ public class DesktopTestRig : MonoBehaviour
         bool gr = click || Key(UnityEngine.InputSystem.Key.C, KeyCode.C);
         MonsterPlayer.TestGrips = (gl ? 1 : 0) | (gr ? 2 : 0);
         GillaSticks.DeskOn = true;
-        GillaSticks.DeskLeft = Vector2.ClampMagnitude(new Vector2(h, v), 1f);
+        GillaSticks.DeskLeft = Vector2.ClampMagnitude(new Vector2(h, v) + TouchControls.Move, 1f);
 
         Quaternion flat = Quaternion.Euler(0f, yaw, 0f);
         Vector3 dir = Vector3.ClampMagnitude(flat * new Vector3(h, 0f, v), 1f);
-        bool run = Key(UnityEngine.InputSystem.Key.LeftShift, KeyCode.LeftShift);
+        bool run = Key(UnityEngine.InputSystem.Key.LeftShift, KeyCode.LeftShift) || TouchControls.Move.magnitude > 0.96f;
         wish = dir * (run ? RunSpeed : WalkSpeed);
-        if (KeyDown(UnityEngine.InputSystem.Key.Space, KeyCode.Space)) jumpQueued = true;
+        if (KeyDown(UnityEngine.InputSystem.Key.Space, KeyCode.Space) || TouchControls.JumpPressed) jumpQueued = true;
 
         if (body == null)
         {

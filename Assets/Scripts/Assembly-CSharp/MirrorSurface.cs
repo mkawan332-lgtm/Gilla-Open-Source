@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
-using UnityEngine.XR;
 
 [RequireComponent(typeof(Renderer))]
 public class MirrorSurface : MonoBehaviour
@@ -36,7 +35,6 @@ public class MirrorSurface : MonoBehaviour
     private static readonly int TexR = Shader.PropertyToID("_MirrorTexR");
     private static readonly int LookupL = Shader.PropertyToID("_MirrorLookupL");
     private static readonly int LookupR = Shader.PropertyToID("_MirrorLookupR");
-    private static readonly List<XRDisplaySubsystem> displays = new List<XRDisplaySubsystem>();
 
     private Camera mirrorCam;
     private readonly RenderTexture[] targets = new RenderTexture[2];
@@ -83,23 +81,12 @@ public class MirrorSurface : MonoBehaviour
         if (mirrorCam != null)
             return;
 
+        // Flat-screen build (no headset): phones render the cheaper mirror - the old
+        // sizes assumed a Quest's fixed GPU budget and re-rendered every frame.
         bool mobile = Application.isMobilePlatform;
-        string device = (SystemInfo.deviceName + " " + SystemInfo.deviceModel).ToLowerInvariant();
-        bool quest2 = device.Contains("quest 2") || device.Contains("quest2");
-        int frameSkip;
-        if (mobile)
-        {
-            size = quest2 ? quest2TextureSize : quest3TextureSize;
-            frameSkip = quest2 ? quest2FrameSkip : quest3FrameSkip;
-            if (frameSkip < 2) frameSkip = 1;
-        }
-        else
-        {
-            size = textureSize;
-            frameSkip = 1;
-        }
-
-        int aa = quest2 ? quest2Msaa : msaa;
+        size = textureSize;
+        int frameSkip = mobile ? 2 : 1;
+        int aa = mobile ? 2 : msaa;
         if (aa > 7) aa = 8;
         if (aa < 2) aa = 1;
         uint p = (uint)(aa - 1) | (uint)(aa - 1) >> 2;
@@ -207,39 +194,7 @@ public class MirrorSurface : MonoBehaviour
 
     private int Eyes(Camera viewer)
     {
-        if (viewer.stereoEnabled)
-        {
-            SubsystemManager.GetSubsystems(displays);
-            int count = 0;
-            foreach (XRDisplaySubsystem display in displays)
-            {
-                if (!display.running)
-                    continue;
-                for (int p = 0; p < display.GetRenderPassCount() && count < 2; )
-                {
-                    display.GetRenderPass(p, out XRDisplaySubsystem.XRRenderPass pass);
-                    int k = 0;
-                    while (k < pass.GetRenderParameterCount() && count + k <= 1)
-                    {
-                        pass.GetRenderParameter(viewer, k, out XRDisplaySubsystem.XRRenderParameter param);
-                        views[count + k] = param.view;
-                        projections[count + k] = param.projection;
-                        k++;
-                    }
-                    p++;
-                    count += k;
-                }
-                if (count >= 1)
-                    break;
-            }
-            if (count == 2)
-                return 2;
-            views[0] = viewer.GetStereoViewMatrix(Camera.StereoscopicEye.Left);
-            views[1] = viewer.GetStereoViewMatrix(Camera.StereoscopicEye.Right);
-            projections[0] = viewer.GetStereoProjectionMatrix(Camera.StereoscopicEye.Left);
-            projections[1] = viewer.GetStereoProjectionMatrix(Camera.StereoscopicEye.Right);
-            return 2;
-        }
+        // No headset, no stereo: one view straight from the flat camera.
         views[0] = viewer.worldToCameraMatrix;
         projections[0] = viewer.projectionMatrix;
         return 1;

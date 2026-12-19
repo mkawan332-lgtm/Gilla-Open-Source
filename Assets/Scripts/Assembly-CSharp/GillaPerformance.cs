@@ -5,11 +5,9 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
-using UnityEngine.XR;
 
 public class GillaPerformance : MonoBehaviour
 {
-    private const float Foveation = 0.66f;
     private const float FarClip = 150f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -83,12 +81,10 @@ public class GillaPerformance : MonoBehaviour
 
     private static void Apply()
     {
-        List<XRDisplaySubsystem> displays = new List<XRDisplaySubsystem>();
-        SubsystemManager.GetSubsystems<XRDisplaySubsystem>(displays);
-        foreach (XRDisplaySubsystem display in displays)
-        {
-            display.foveatedRenderingFlags = (XRDisplaySubsystem.FoveatedRenderingFlags)0;
-            display.foveatedRenderingLevel = Foveation;
-        }
+        // Flat-screen Android build: there is no XR display to foveate. Keep the
+        // frame pacing smooth and the screen awake while the game is in front of you.
+        QualitySettings.vSyncCount = 0;
+        Application.targetFrameRate = 60;
+        Screen.sleepTimeout = SleepTimeout.NeverSleep;
     }
 }
