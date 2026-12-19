@@ -1,0 +1,33 @@
+# Passo 1 da instalação sem PC: gera o arquivo de ativação .alf do Unity 6000.3.27f1
+# na nuvem. Você baixa o artefato, sobe em https://license.unity3d.com/manual (logado
+# na sua conta Unity) e baixa o .ulf de volta — é ele que destrava o build.
+name: 1) Gerar licenca Unity (.alf)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  activation-file:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Gera o arquivo .alf de ativacao
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            unityci/editor:ubuntu-6000.3.27f1-android-4 \
+            unity-editor -batchmode -nographics -createManualActivationFile -quit -logFile /work/alf.log || true
+          echo "=== arquivos gerados ==="
+          ls -la
+          echo "=== fim do log ==="
+          tail -n 80 alf.log || true
+          test -f Unity_v6000.3.27f1.alf || { echo "ERRO: .alf nao foi criado"; exit 1; }
+
+      - name: Artefato com o .alf
+        uses: actions/upload-artifact@v4
+        with:
+          name: ativacao-unity
+          path: |
+            Unity_v6000.3.27f1.alf
+            alf.log
+          if-no-files-found: error
+          retention-days: 7
